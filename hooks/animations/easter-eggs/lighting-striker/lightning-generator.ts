@@ -1,5 +1,5 @@
-import { LIGHTNING_STRIKER_TUNING } from "./lightning-config";
-import type { LightningGeneratorConfig } from "./lightning-config";
+import { LIGHTNING_STRIKER_TUNING } from "./lightning-config-nv1";
+import type { LightningGeneratorConfig } from "./lightning-config-nv1";
 import type {
   LightningCoverage,
   LightningDepth,

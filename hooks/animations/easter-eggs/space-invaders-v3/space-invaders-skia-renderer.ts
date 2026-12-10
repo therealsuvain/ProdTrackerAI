@@ -4,13 +4,8 @@
 // and handed to a <Picture> via a Reanimated shared value. React never
 // re-renders during play and there is exactly one native view for the world.
 //
-// Everything is recorded in arcade "world pixels" (224 x 256); the canvas is
-// scaled once, so all coordinates match the engine 1:1.
-//
-// Expensive things are cached as pictures and only rebuilt when they change:
-//   * every sprite (per colour)
-//   * both animation frames of the invader formation (rebuilt on a kill)
-//   * the shields (rebuilt on erosion)
+// Everything is recorded in arcade "world pixels" (224 x g.worldH); the canvas
+// is scaled once, so all coordinates match the engine 1:1.
 
 import {
   Skia,
@@ -20,7 +15,7 @@ import {
   type SkPicture,
 } from "@shopify/react-native-skia";
 
-import { WORLD_H, WORLD_W, PLAYER_Y, UFO_Y, type Game } from "./space-invaders-engine";
+import { WORLD_W, type Game } from "./space-invaders-engine";
 import {
   BITMAPS,
   bitmapToRects,
@@ -163,14 +158,16 @@ export function createSkiaRenderer(): SkiaRenderer {
   const recorder = Skia.PictureRecorder();
   const cacheRecorder = Skia.PictureRecorder();
 
-  let formKey = -1;
+  let formKey = "";
   let formA: SkPicture | null = null;
   let formB: SkPicture | null = null;
-  let shieldKey = -1;
+  let shieldKey = "";
   let shieldPic: SkPicture | null = null;
 
   const buildFormation = (g: Game, variant: "A" | "B") => {
-    const c = cacheRecorder.beginRecording(Skia.XYWHRect(0, 0, 176, 80));
+    const c = cacheRecorder.beginRecording(
+      Skia.XYWHRect(0, 0, 176, 5 * g.rowStep),
+    );
     for (const inv of g.invaders) {
       if (!inv.alive) continue;
       sprite(
@@ -178,14 +175,14 @@ export function createSkiaRenderer(): SkiaRenderer {
         `${inv.kind}${variant}` as SpriteKey,
         "white",
         inv.col * 16 + ((16 - INVADER_W[inv.kind]) >> 1),
-        inv.row * 16,
+        inv.row * g.rowStep,
       );
     }
     return cacheRecorder.finishRecordingAsPicture();
   };
 
   const buildShields = (g: Game) => {
-    const c = cacheRecorder.beginRecording(Skia.XYWHRect(0, 0, WORLD_W, WORLD_H));
+    const c = cacheRecorder.beginRecording(Skia.XYWHRect(0, 0, WORLD_W, g.worldH));
     const paint = getPaints().green;
     for (const s of g.shields) {
       const rows: string[] = [];
@@ -204,10 +201,10 @@ export function createSkiaRenderer(): SkiaRenderer {
   return {
     render(g, scale, blink, canRestart) {
       const c = recorder.beginRecording(
-        Skia.XYWHRect(0, 0, WORLD_W * scale, WORLD_H * scale),
+        Skia.XYWHRect(0, 0, WORLD_W * scale, g.worldH * scale),
       );
       c.scale(scale, scale);
-      rect(c, 0, 0, WORLD_W, WORLD_H, "black");
+      rect(c, 0, 0, WORLD_W, g.worldH, "black");
 
       // HUD
       text(c, "SCORE", 8, 3, 64, 8, "white");
@@ -242,11 +239,11 @@ export function createSkiaRenderer(): SkiaRenderer {
       }
 
       // UFO
-      if (g.ufo.active) sprite(c, "ufo", "red", g.ufo.x, UFO_Y);
+      if (g.ufo.active) sprite(c, "ufo", "red", g.ufo.x, g.ufoY);
 
       // Invader formation (cached per kill)
       if (g.invaders.length > 0) {
-        const key = g.runId * 100000 + g.killVersion;
+        const key = `${g.runId}:${g.killVersion}:${g.rowStep}`;
         if (key !== formKey || !formA || !formB) {
           formKey = key;
           formA = buildFormation(g, "A");
@@ -260,7 +257,7 @@ export function createSkiaRenderer(): SkiaRenderer {
 
       // Shields (cached per erosion)
       if (g.shields.length > 0) {
-        const key = g.runId * 1000000 + g.shieldVersion;
+        const key = `${g.runId}:${g.shieldVersion}:${g.worldH}`;
         if (key !== shieldKey || !shieldPic) {
           shieldKey = key;
           shieldPic = buildShields(g);
@@ -277,9 +274,9 @@ export function createSkiaRenderer(): SkiaRenderer {
       const wrecked = g.phase === "gameOver" && g.endReason === "shot";
       if (g.phase === "playerDying" || wrecked) {
         const f = Math.floor(g.phaseTime / 0.12) % 2 === 0 ? "playerBoomA" : "playerBoomB";
-        sprite(c, wrecked ? "playerBoomB" : f, "green", g.playerX - 1, PLAYER_Y);
+        sprite(c, wrecked ? "playerBoomB" : f, "green", g.playerX - 1, g.playerY);
       } else {
-        sprite(c, "player", "green", g.playerX, PLAYER_Y);
+        sprite(c, "player", "green", g.playerX, g.playerY);
       }
 
       // Player bullet
@@ -323,40 +320,42 @@ export function createSkiaRenderer(): SkiaRenderer {
       }
 
       // Ground + lives
-      rect(c, 0, 239, WORLD_W, 1, "green");
-      text(c, String(g.lives), 8, 243, 12, 8, "white");
+      rect(c, 0, g.groundY, WORLD_W, 1, "green");
+      text(c, String(g.lives), 8, g.groundY + 4, 12, 8, "white");
       for (let i = 0; i < Math.max(0, g.lives - 1); i++) {
-        sprite(c, "player", "green", 22 + i * 16, 244);
+        sprite(c, "player", "green", 22 + i * 16, g.groundY + 5);
       }
-      text(c, "CREDIT 01", 136, 243, 80, 8, "white", "right");
+      text(c, "CREDIT 01", 136, g.groundY + 4, 80, 8, "white", "right");
 
-      // Banners
+      // Vertically centered banners
+      const midY = Math.round(g.worldH * 0.5);
       switch (g.phase) {
         case "ready":
-          text(c, "READY!", 0, 118, WORLD_W, 14, "white", "center");
-          text(c, "WAVE 1", 0, 138, WORLD_W, 8, "green", "center");
+          text(c, "READY!", 0, midY - 10, WORLD_W, 14, "white", "center");
+          text(c, "WAVE 1", 0, midY + 10, WORLD_W, 8, "green", "center");
           break;
         case "waveClear":
-          text(c, "WAVE CLEARED", 0, 112, WORLD_W, 14, "green", "center");
-          text(c, "SOMETHING IS COMING...", 0, 132, WORLD_W, 8, "white", "center");
+          text(c, "WAVE CLEARED", 0, midY - 16, WORLD_W, 14, "green", "center");
+          text(c, "SOMETHING IS COMING...", 0, midY + 4, WORLD_W, 8, "white", "center");
           break;
         case "bossIntro":
-          text(c, "WARNING!", 0, 112, WORLD_W, 16, blink ? "red" : "white", "center");
-          text(c, "FINAL BOSS APPROACHING", 0, 134, WORLD_W, 8, "red", "center");
+          text(c, "WARNING!", 0, midY - 16, WORLD_W, 16, blink ? "red" : "white", "center");
+          text(c, "FINAL BOSS APPROACHING", 0, midY + 6, WORLD_W, 8, "red", "center");
           break;
         case "bossDying":
-          text(c, "BOSS DOWN!", 0, 118, WORLD_W, 14, blink ? "white" : "red", "center");
+          text(c, "BOSS DOWN!", 0, midY - 10, WORLD_W, 14, blink ? "white" : "red", "center");
           break;
         default:
           break;
       }
 
-      // End card
+      // Vertically centered end card
       if (g.phase === "gameOver" || g.phase === "victory") {
         const win = g.phase === "victory";
-        rect(c, 16, 74, 192, 108, "veil");
-        border(c, 16, 74, 192, 108, 1.5, win ? "green" : "red");
-        text(c, win ? "YOU WIN!" : "GAME OVER", 17, 82, 190, 16, win ? "green" : "red", "center");
+        const cardY = midY - 54;
+        rect(c, 16, cardY, 192, 108, "veil");
+        border(c, 16, cardY, 192, 108, 1.5, win ? "green" : "red");
+        text(c, win ? "YOU WIN!" : "GAME OVER", 17, cardY + 8, 190, 16, win ? "green" : "red", "center");
         text(
           c,
           win
@@ -365,19 +364,19 @@ export function createSkiaRenderer(): SkiaRenderer {
               ? "THE INVADERS LANDED"
               : "YOU WERE SHOT DOWN",
           17,
-          104,
+          cardY + 30,
           190,
           8,
           "dim",
           "center",
         );
-        text(c, `SCORE ${pad(g.score)}`, 17, 120, 190, 10, "white", "center");
-        text(c, `HI-SCORE ${pad(g.hi)}`, 17, 134, 190, 10, "red", "center");
+        text(c, `SCORE ${pad(g.score)}`, 17, cardY + 46, 190, 10, "white", "center");
+        text(c, `HI-SCORE ${pad(g.hi)}`, 17, cardY + 60, 190, 10, "red", "center");
         if (g.newRecord) {
-          text(c, "NEW HIGH SCORE!", 17, 150, 190, 8, blink ? "green" : "white", "center");
+          text(c, "NEW HIGH SCORE!", 17, cardY + 76, 190, 8, blink ? "green" : "white", "center");
         }
         if (canRestart) {
-          text(c, "TAP TO PLAY AGAIN", 17, 166, 190, 8, blink ? "white" : "dim", "center");
+          text(c, "TAP TO PLAY AGAIN", 17, cardY + 92, 190, 8, blink ? "white" : "dim", "center");
         }
       }
 

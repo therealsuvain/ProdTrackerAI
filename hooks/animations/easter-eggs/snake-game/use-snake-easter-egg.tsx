@@ -15,11 +15,8 @@ import Reanimated, {
   withTiming,
 } from "react-native-reanimated";
 
-import {
-  createGame,
-  warmUpEngine,
-  type Game,
-} from "./snake-engine";
+import { ensureAppAudioMode, useAudioCuePool } from "../common-audio-cue-pool";
+import { createGame, warmUpEngine, type Game } from "./snake-engine";
 import { computeSnakeLayout } from "./snake-layout";
 import { prepareSnakeAssets } from "./snake-skia-renderer";
 import { loadSnakeHighScore } from "./snake-storage";
@@ -38,11 +35,22 @@ export interface SnakeStartOptions {
 
 const MIN_STEP_MS = 220;
 
+const SNAKE_AUDIO = {
+  food: require("@/assets/easter-eggs/snake/food.mp3"),
+  bonus: require("@/assets/easter-eggs/snake/bonus.mp3"),
+  gameOver: require("@/assets/easter-eggs/snake/snake-game-over.mp3"),
+} as const;
+
+type SnakeCue = keyof typeof SNAKE_AUDIO;
+
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const nextFrame = () =>
   new Promise<void>((r) => requestAnimationFrame(() => r()));
 
-function measureRowInCanvas(rowRef: RowRef, canvasRef: RowRef): Promise<Rect | null> {
+function measureRowInCanvas(
+  rowRef: RowRef,
+  canvasRef: RowRef,
+): Promise<Rect | null> {
   return new Promise((resolve) => {
     const row = rowRef.current as any;
     const canvas = canvasRef.current as any;
@@ -88,6 +96,29 @@ function SnakeOverlay({
   const [progress, setProgress] = useState(0);
   const [label, setLabel] = useState("Warming up the LCD");
   const [hi, setHi] = useState(0);
+
+  // Mounted only while Snake is open; automatically calls remove() + release() on exit.
+  const { getOrCreate, playOneShot } = useAudioCuePool<SnakeCue>();
+
+  const handleGameSound = useCallback<SnakeSoundHandler>(
+    (name, n) => {
+      switch (name) {
+        case "eat":
+          void playOneShot("food", SNAKE_AUDIO.food, 0.75);
+          break;
+        case "bonusEat":
+          void playOneShot("bonus", SNAKE_AUDIO.bonus, 0.85);
+          break;
+        case "die":
+          void playOneShot("gameOver", SNAKE_AUDIO.gameOver, 0.85);
+          break;
+        default:
+          break;
+      }
+      onSound(name, n);
+    },
+    [onSound, playOneShot],
+  );
 
   const expand = useSharedValue(0);
   const fade = useRef(new Animated.Value(1)).current;
@@ -146,6 +177,16 @@ function SnakeOverlay({
           run: async () => {
             await nextFrame();
             prepareSnakeAssets(layout);
+          },
+        },
+        {
+          label: "Tuning piezo speaker",
+          run: async () => {
+            await ensureAppAudioMode();
+            if (cancelled || !aliveRef.current) return;
+            (Object.keys(SNAKE_AUDIO) as SnakeCue[]).forEach((key) => {
+              getOrCreate(key, SNAKE_AUDIO[key]);
+            });
           },
         },
         {
@@ -275,7 +316,7 @@ function SnakeOverlay({
                 height={size.h}
                 running={running}
                 onExit={onExit}
-                onSound={onSound}
+                onSound={handleGameSound}
               />
             )}
             {showLoading && (
@@ -306,9 +347,10 @@ export interface UseSnakeOptions {
 }
 
 export function useSnakeEasterEgg(options: UseSnakeOptions = {}) {
-  const [session, setSession] = useState<{ id: number; origin: Rect | null } | null>(
-    null,
-  );
+  const [session, setSession] = useState<{
+    id: number;
+    origin: Rect | null;
+  } | null>(null);
   const activeRef = useRef(false);
   const idRef = useRef(0);
   const resolveRef = useRef<((completed: boolean) => void) | null>(null);

@@ -1,4 +1,4 @@
-export { LIGHTNING_STRIKER_TUNING } from "./lightning-config";
+export { LIGHTNING_STRIKER_TUNING } from "./lightning-config-nv1";
 export type {
   LightningAppearanceConfig,
   LightningGeneratorConfig,

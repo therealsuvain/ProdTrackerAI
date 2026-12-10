@@ -15,6 +15,7 @@ import Reanimated, {
   withTiming,
 } from "react-native-reanimated";
 
+import { ensureAppAudioMode, useAudioCuePool } from "../common-audio-cue-pool";
 import {
   buildMaze,
   createGame,
@@ -38,6 +39,18 @@ export interface PacManStartOptions {
 }
 
 const MIN_STEP_MS = 240;
+
+const PACMAN_AUDIO = {
+  beginning: require("@/assets/easter-eggs/pacman/pacman_beginning.wav"),
+  chomp: require("@/assets/easter-eggs/pacman/pacman_chomp.wav"),
+  death: require("@/assets/easter-eggs/pacman/pacman_death.wav"),
+  eatFruit: require("@/assets/easter-eggs/pacman/pacman_eatfruit.wav"),
+  eatGhost: require("@/assets/easter-eggs/pacman/pacman_eatghost.wav"),
+  extraPac: require("@/assets/easter-eggs/pacman/pacman_extrapac.wav"),
+  intermission: require("@/assets/easter-eggs/pacman/pacman_intermission.wav"),
+} as const;
+
+type PacManCue = keyof typeof PACMAN_AUDIO;
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const nextFrame = () =>
@@ -92,6 +105,69 @@ function PacManOverlay({
   const [progress, setProgress] = useState(0);
   const [label, setLabel] = useState("Initializing");
   const [hi, setHi] = useState(0);
+
+  // Mounted only while Pac-Man is open; automatically calls remove() + release() on exit.
+  const {
+    get: getAudio,
+    getOrCreate,
+    playOneShot,
+  } = useAudioCuePool<PacManCue>();
+  const chompPendingRef = useRef(false);
+
+  const stopCue = useCallback(
+    (key: PacManCue) => {
+      const player = getAudio(key);
+      if (!player) return;
+      try {
+        player.pause();
+        void player.seekTo(0).catch(() => undefined);
+      } catch {}
+    },
+    [getAudio],
+  );
+
+  const handleGameSound = useCallback<PacManSoundHandler>(
+    (name, n) => {
+      switch (name) {
+        case "chomp": {
+          // Let each chomp clip finish so consecutive dots don't stutter/restart mid-waka.
+          const player = getAudio("chomp");
+          if (chompPendingRef.current || player?.playing) break;
+          chompPendingRef.current = true;
+          void playOneShot("chomp", PACMAN_AUDIO.chomp, 0.55).finally(() => {
+            chompPendingRef.current = false;
+          });
+          break;
+        }
+        case "eatFruit":
+          void playOneShot("eatFruit", PACMAN_AUDIO.eatFruit, 0.8);
+          break;
+        case "eatGhost":
+          void playOneShot("eatGhost", PACMAN_AUDIO.eatGhost, 0.85);
+          break;
+        case "extraLife":
+          void playOneShot("extraPac", PACMAN_AUDIO.extraPac, 0.85);
+          break;
+        case "playerDie":
+          stopCue("chomp");
+          stopCue("beginning");
+          void playOneShot("death", PACMAN_AUDIO.death, 0.85);
+          break;
+        case "stageClear":
+        case "victory":
+          stopCue("chomp");
+          void playOneShot("intermission", PACMAN_AUDIO.intermission, 0.75);
+          break;
+        case "gameOver":
+          stopCue("chomp");
+          break;
+        default:
+          break;
+      }
+      onSound(name, n);
+    },
+    [getAudio, onSound, playOneShot, stopCue],
+  );
 
   // The button/row -> fullscreen grow runs on the UI thread (Reanimated).
   const expand = useSharedValue(0);
@@ -151,6 +227,16 @@ function PacManOverlay({
           },
         },
         {
+          label: "Loading audio cues",
+          run: async () => {
+            await ensureAppAudioMode();
+            if (cancelled || !aliveRef.current) return;
+            (Object.keys(PACMAN_AUDIO) as PacManCue[]).forEach((key) => {
+              getOrCreate(key, PACMAN_AUDIO[key]);
+            });
+          },
+        },
+        {
           label: "Reading high score",
           run: async () => {
             storedHi = await loadHighScore();
@@ -201,8 +287,9 @@ function PacManOverlay({
       await sleep(420);
       if (cancelled || !aliveRef.current) return;
 
-      // 3) Reveal the game; READY! begins as the loader fades.
+      // 3) Reveal the game; READY! & opening jingle begin as the loader fades.
       setRunning(true);
+      void playOneShot("beginning", PACMAN_AUDIO.beginning, 0.7);
       Animated.timing(fade, {
         toValue: 0,
         duration: 340,
@@ -286,7 +373,7 @@ function PacManOverlay({
                 height={size.h}
                 running={running}
                 onExit={onExit}
-                onSound={onSound}
+                onSound={handleGameSound}
               />
             )}
             {showLoading && (
@@ -316,9 +403,10 @@ export interface UsePacManOptions {
 }
 
 export function usePacManEasterEgg(options: UsePacManOptions = {}) {
-  const [session, setSession] = useState<{ id: number; origin: Rect | null } | null>(
-    null,
-  );
+  const [session, setSession] = useState<{
+    id: number;
+    origin: Rect | null;
+  } | null>(null);
   const activeRef = useRef(false);
   const idRef = useRef(0);
   const resolveRef = useRef<((completed: boolean) => void) | null>(null);

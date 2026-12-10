@@ -12,7 +12,7 @@ import {
   buildRainSplashSpecs,
   RainSplashLayer,
   type RainSplashSpec,
-} from "../rain-splash-layer-v3";
+} from "./rain-splash-layer-v3";
 import { useAudioPlayer, type AudioSource } from "expo-audio";
 import Animated, {
   cancelAnimation,

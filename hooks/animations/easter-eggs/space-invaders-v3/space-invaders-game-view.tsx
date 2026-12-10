@@ -16,6 +16,7 @@ import {
   WORLD_W,
   createReadyGame,
   isEndPhase,
+  resizeGameWorld,
   updateGame,
   type Game,
   type GameEventName,
@@ -25,7 +26,10 @@ import { createSkiaRenderer } from "./space-invaders-skia-renderer";
 import { saveHighScore } from "./space-invaders-storage";
 import { SI_COLORS, SI_FONT } from "./space-invaders-theme";
 
-export type SpaceInvadersSoundHandler = (name: GameEventName, n?: number) => void;
+export type SpaceInvadersSoundHandler = (
+  name: GameEventName,
+  n?: number,
+) => void;
 
 interface Props {
   game: Game;
@@ -39,6 +43,20 @@ interface Props {
 const HEADER_H = 46;
 const CONTROLS_H = 104;
 const IDLE_INPUT: GameInput = { left: false, right: false, fire: false };
+
+/**
+ * Computes pixel-perfect scale and expanded worldH so the playfield fills the
+ * available height between Header and Controls without stretching sprites.
+ */
+export function computeSpaceInvadersViewport(width: number, height: number) {
+  const ratio = PixelRatio.get();
+  const availW = Math.max(1, width - 8);
+  const availH = Math.max(1, height - HEADER_H - CONTROLS_H - 8);
+  const raw = Math.min(availW / WORLD_W, availH / WORLD_H);
+  const scale = Math.max(Math.floor(raw * ratio) / ratio, 0.5);
+  const worldH = Math.max(WORLD_H, Math.floor(availH / scale));
+  return { scale, worldH };
+}
 
 type Touches = ReadonlyArray<{ locationX: number }>;
 type TouchEvt = { nativeEvent: { touches: Touches } };
@@ -54,7 +72,11 @@ const Header = React.memo(function Header({ onExit }: { onExit: () => void }) {
         hitSlop={10}
         style={styles.closeButton}
       >
-        <MaterialCommunityIcons name="close" size={22} color={SI_COLORS.white} />
+        <MaterialCommunityIcons
+          name="close"
+          size={22}
+          color={SI_COLORS.white}
+        />
       </Pressable>
     </View>
   );
@@ -87,18 +109,34 @@ const Controls = React.memo(function Controls({
     >
       <View pointerEvents="none" style={styles.zone}>
         <View style={[styles.button, pressed.left && styles.buttonOn]}>
-          <MaterialCommunityIcons name="chevron-left" size={44} color={SI_COLORS.green} />
+          <MaterialCommunityIcons
+            name="chevron-left"
+            size={44}
+            color={SI_COLORS.green}
+          />
         </View>
       </View>
       <View pointerEvents="none" style={styles.zone}>
         <View style={[styles.button, pressed.right && styles.buttonOn]}>
-          <MaterialCommunityIcons name="chevron-right" size={44} color={SI_COLORS.green} />
+          <MaterialCommunityIcons
+            name="chevron-right"
+            size={44}
+            color={SI_COLORS.green}
+          />
         </View>
       </View>
       <View pointerEvents="none" style={[styles.zone, { flex: 2 }]}>
-        <View style={[styles.button, styles.fire, pressed.fire && styles.fireOn]}>
-          <MaterialCommunityIcons name="rocket-launch" size={30} color={SI_COLORS.red} />
-          <Text style={styles.fireText}>{canRestart ? "PLAY AGAIN" : "FIRE"}</Text>
+        <View
+          style={[styles.button, styles.fire, pressed.fire && styles.fireOn]}
+        >
+          <MaterialCommunityIcons
+            name="rocket-launch"
+            size={30}
+            color={SI_COLORS.red}
+          />
+          <Text style={styles.fireText}>
+            {canRestart ? "PLAY AGAIN" : "FIRE"}
+          </Text>
         </View>
       </View>
     </View>
@@ -124,32 +162,40 @@ export function SpaceInvadersGameView({
 
   const [runKey, setRunKey] = useState(0);
   const [canRestart, setCanRestart] = useState(false);
-  const [pressed, setPressed] = useState({ left: false, right: false, fire: false });
+  const [pressed, setPressed] = useState({
+    left: false,
+    right: false,
+    fire: false,
+  });
 
-  // Pixel-perfect integer scale (whole device pixels per arcade pixel).
-  const ratio = PixelRatio.get();
-  const availW = width - 12;
-  const availH = height - HEADER_H - CONTROLS_H - 8;
-  const raw = Math.min(availW / WORLD_W, availH / WORLD_H);
-  const scale = Math.max(Math.floor(raw * ratio) / ratio, 0.5);
+  const { scale, worldH } = computeSpaceInvadersViewport(width, height);
   const scaleRef = useRef(scale);
   scaleRef.current = scale;
+  const worldHRef = useRef(worldH);
+  worldHRef.current = worldH;
 
   // One recorder, one shared value. The loop below writes a fresh SkPicture
   // into it every frame; Skia draws it on the UI thread without any React work.
   const renderer = useMemo(() => createSkiaRenderer(), []);
   const picture = useSharedValue(
-    useMemo(() => renderer.render(game, scale, true, false), []), // eslint-disable-line react-hooks/exhaustive-deps
+    useMemo(() => {
+      resizeGameWorld(game, worldH);
+      return renderer.render(game, scale, true, false);
+    }, []), // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   // Redraw immediately on resize / restart (also what shows READY! while loading).
   useEffect(() => {
+    resizeGameWorld(gameRef.current, worldH);
     picture.value = renderer.render(gameRef.current, scale, true, false);
-  }, [scale, runKey, renderer, picture]);
+  }, [scale, worldH, runKey, renderer, picture]);
 
   const restart = useCallback(() => {
     const prev = gameRef.current;
-    gameRef.current = createReadyGame(Math.max(prev.hi, prev.score));
+    gameRef.current = createReadyGame(
+      Math.max(prev.hi, prev.score),
+      worldHRef.current,
+    );
     inputRef.current = { ...IDLE_INPUT };
     savedRunRef.current = null;
     canRestartRef.current = false;
@@ -260,11 +306,11 @@ export function SpaceInvadersGameView({
         <Pressable
           disabled={!canRestart}
           onPress={restart}
-          style={{ width: WORLD_W * scale, height: WORLD_H * scale }}
+          style={{ width: WORLD_W * scale, height: worldH * scale }}
         >
           <Canvas
             pointerEvents="none"
-            style={{ width: WORLD_W * scale, height: WORLD_H * scale }}
+            style={{ width: WORLD_W * scale, height: worldH * scale }}
           >
             <Picture picture={picture} />
           </Canvas>

@@ -6,7 +6,10 @@ import { Text } from "react-native-paper";
 import { ThemeContext } from "@/context/ThemeContext";
 import { withAlpha } from "@/utils/common-utils";
 import type { GlobalSearchResult } from "@/types/global-search";
-import { setRainSplashSurface } from "@/hooks/animations/easter-eggs/lighting-striker/rain-splash-surface-registry";
+import {
+  setAnimationSurface,
+  setRainSplashSurface,
+} from "@/hooks/animations/easter-eggs/lighting-striker/rain-splash-surface-registry-v2";
 
 type RowMeasureRef = React.RefObject<View | null>;
 
@@ -42,6 +45,15 @@ export function GlobalSearchEasterEggRow({
     if (node) setRainSplashSurface(surfaceId, node, "top");
     return () => setRainSplashSurface(surfaceId, null);
   }, [eggId]);
+
+  useEffect(() => {
+    const surfaceId = `search-result:${document.key}`;
+    const node = rowRef.current;
+    if (node) {
+      setAnimationSurface(surfaceId, node, { rainSplash: false });
+    }
+    return () => setAnimationSurface(surfaceId, null);
+  }, [document.key]);
 
   if (document.kind !== "easterEgg") return null;
 

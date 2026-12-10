@@ -947,12 +947,26 @@ export function findSpawnPosition(
     }
   }
 
-  return {
-    found,
-    movingBlocker,
-    x: foundX,
-    y: world.spawnY,
-  };
+  /*  return {
+     found,
+     movingBlocker,
+     x: foundX,
+     y: world.spawnY,
+   }; */
+  // If the normal entrance is blocked by moving copies,
+  // wait for them to settle before attempting the top entrance.
+  if (movingBlocker) {
+    return {
+      found: false,
+      movingBlocker: true,
+      x: foundX,
+      y: world.spawnY,
+    };
+  }
+
+  // Normal entrance is physically blocked by settled copies.
+  // Try spawning from above the screen instead.
+  return findTopSpawnPosition(world, preferredX);
 }
 
 export function hitTestCopy(world: CopyWorld, x: number, y: number) {
@@ -984,7 +998,8 @@ export function getCopyPileBounds(world: CopyWorld, padding: number) {
     maxY = Math.max(maxY, body.y + e.y);
   }
   minX = Math.max(0, minX - padding);
-  minY = Math.max(world.spawnY - world.copyHeight / 2, minY - padding);
+  /*  minY = Math.max(world.spawnY - world.copyHeight / 2, minY - padding); */
+  minY = Math.max(0, minY - padding);
   maxX = Math.min(world.canvasWidth, maxX + padding);
   maxY = Math.min(world.canvasHeight, maxY + padding);
   return {

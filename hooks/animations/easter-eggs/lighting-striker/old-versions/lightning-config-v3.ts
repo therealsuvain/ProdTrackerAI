@@ -1,7 +1,7 @@
 import type { LightningDepth, LightningRange } from "./lightning-types-v3";
 
-import type { LightningPowerCutConfig } from "../use-lightning-power-cut";
-import type { LightningRainConfig } from "../use-lightning-rain-v6";
+import type { LightningPowerCutConfig } from "./use-lightning-power-cut";
+import type { LightningRainConfig } from "./use-lightning-rain-v6";
 
 /**
  * All geometry, rendering, timing and appearance values live here.

@@ -22,7 +22,7 @@ import type { LightningGeneratorConfig } from "./lightning-config-v3";
 import { LightningCanvas } from "./lightning-canvas";
 import type { LightningStrike } from "./lightning-types-v4";
 import { useLightningStrikerAudio } from "../use-lightning-striker-audio-v2";
-import { useLightningPowerCut } from "../use-lightning-power-cut";
+import { useLightningPowerCut } from "./use-lightning-power-cut";
 import { useLightningRain } from "./use-lightning-rain-v5-with-splashes";
 
 export type LightningStrikerCanvasRef = RefObject<View | null>;

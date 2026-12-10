@@ -66,17 +66,17 @@ import {
   EasterEggAnimationSequence,
   useEasterEggAnimationSequence,
 } from "@/hooks/animations/easter-eggs/hello-there/use-hello-there-animation-sequence";
-import { useNukeMyBacklogAnimation } from "@/hooks/animations/easter-eggs/nuke-my-backlog/nuke-my-backlog-animation-v14";
+import { useNukeMyBacklogAnimation } from "@/hooks/animations/easter-eggs/nuke-my-backlog/old-versions/nuke-my-backlog-animation-v14";
 import {
   LightningStrikerOverlayHost,
   type LightningStrikerOverlayHostHandle,
 } from "@/hooks/animations/easter-eggs/lighting-striker/lightning-striker-overlay-host";
-import { setRainSplashSurface } from "@/hooks/animations/easter-eggs/lighting-striker/rain-splash-surface-registry";
+import { setRainSplashSurface } from "@/hooks/animations/easter-eggs/lighting-striker/old-versions/rain-splash-surface-registry";
 import { useSpaceInvadersEasterEgg } from "@/hooks/animations/easter-eggs/space-invaders-v3/use-space-invaders-easter-egg";
 import { usePacManEasterEgg } from "@/hooks/animations/easter-eggs/pacman-v2/use-pacman-easter-egg";
 import { useSnakeEasterEgg } from "@/hooks/animations/easter-eggs/snake-game/use-snake-easter-egg";
-import { useCopyMachineAnimation } from "@/hooks/animations/easter-eggs/copy-paste/copy-machine-animation-cv3.1";
-import { useBreakingPointEasterEgg } from "@/hooks/animations/easter-eggs/breaking-point/use-breaking-point-easter-egg";
+import { useCopyMachineAnimation } from "@/hooks/animations/easter-eggs/copy-paste/old-versions/copy-machine-animation-cv3.1";
+import { useBreakingPointEasterEgg } from "@/hooks/animations/easter-eggs/breaking-point/old-versions/use-breaking-point-easter-egg-v0";
 import {
   RowFireHandle,
   RowFireOverlayHost,

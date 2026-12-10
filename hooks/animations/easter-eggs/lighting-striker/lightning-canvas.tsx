@@ -3,7 +3,7 @@ import { StyleSheet } from "react-native";
 import { BlurMask, Canvas, Path, Skia } from "@shopify/react-native-skia";
 import { useDerivedValue, type SharedValue } from "react-native-reanimated";
 
-import { LIGHTNING_STRIKER_TUNING } from "./lightning-config";
+import { LIGHTNING_STRIKER_TUNING } from "./lightning-config-nv1";
 import type {
   LightningDepth,
   LightningSegment,

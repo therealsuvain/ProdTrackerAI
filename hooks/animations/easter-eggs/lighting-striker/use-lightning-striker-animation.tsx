@@ -19,14 +19,14 @@ import type { AudioSource } from "expo-audio";
 import {
   LIGHTNING_STRIKER_TUNING,
   LightningGeneratorConfig,
-} from "./lightning-config";
+} from "./lightning-config-nv1";
 import { generateLightningStrike } from "./lightning-generator";
 import { LightningCanvas } from "./lightning-canvas";
 import type { LightningStrike } from "./lightning-types";
 import { useLightningStrikerAudio } from "./use-lightning-striker-audio-v2";
-import { useLightningPowerCut } from "./use-lightning-power-cut";
-import { useLightningRain } from "./use-lightning-rain-v7";
-import { measureRainSplashSurfaces } from "./rain-splash-surface-registry";
+import { useLightningPowerCut } from "./use-lightning-power-cut-fv1";
+import { useLightningRain } from "./use-lightning-rain-v7.1";
+import { measureRainSplashSurfaces } from "./rain-splash-surface-registry-v2";
 
 export type LightningStrikerCanvasRef = RefObject<View | null>;
 type Rect = { x: number; y: number; width: number; height: number };
@@ -106,7 +106,7 @@ export function useLightningStrikerAnimation(
   const atmosphereOpacity = useSharedValue(0);
   const screenFlashOpacity = useSharedValue(0);
 
-  console.log("LIGHTING HOOK");
+  //console.log("LIGHTING HOOK");
   const { appearance, timing } = LIGHTNING_STRIKER_TUNING;
 
   const atmosphereStyle = useAnimatedStyle(() => ({
@@ -368,7 +368,7 @@ export function useLightningStrikerAnimation(
         } else if (eventRoll < powerCutChance + rainChance + fireChance)
           selectedSpecialEvent = "rowFire";
 
-        console.log(selectedSpecialEvent);
+        //console.log(selectedSpecialEvent);
       }
       try {
         const [canvas, reduceMotion] = await Promise.all([

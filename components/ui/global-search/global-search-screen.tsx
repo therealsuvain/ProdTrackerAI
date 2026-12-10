@@ -17,6 +17,7 @@ import {
   TextInput,
   View,
   Text,
+  AppState,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
@@ -66,21 +67,22 @@ import {
   EasterEggAnimationSequence,
   useEasterEggAnimationSequence,
 } from "@/hooks/animations/easter-eggs/hello-there/use-hello-there-animation-sequence";
-import { useNukeMyBacklogAnimation } from "@/hooks/animations/easter-eggs/nuke-my-backlog/nuke-my-backlog-animation-v14";
+import { useNukeMyBacklogAnimation } from "@/hooks/animations/easter-eggs/nuke-my-backlog/nuke-my-backlog-animation-v15";
 import {
   LightningStrikerOverlayHost,
   type LightningStrikerOverlayHostHandle,
 } from "@/hooks/animations/easter-eggs/lighting-striker/lightning-striker-overlay-host";
-import { setRainSplashSurface } from "@/hooks/animations/easter-eggs/lighting-striker/rain-splash-surface-registry";
+import { setRainSplashSurface } from "@/hooks/animations/easter-eggs/lighting-striker/rain-splash-surface-registry-v2";
 import { useSpaceInvadersEasterEgg } from "@/hooks/animations/easter-eggs/space-invaders-v3/use-space-invaders-easter-egg";
 import { usePacManEasterEgg } from "@/hooks/animations/easter-eggs/pacman-v2/use-pacman-easter-egg";
 import { useSnakeEasterEgg } from "@/hooks/animations/easter-eggs/snake-game/use-snake-easter-egg";
-import { useCopyMachineAnimation } from "@/hooks/animations/easter-eggs/copy-paste/copy-machine-animation-cv3.1";
-import { useBreakingPointEasterEgg } from "@/hooks/animations/easter-eggs/breaking-point/use-breaking-point-easter-egg-v2";
+import { useCopyMachineAnimation } from "@/hooks/animations/easter-eggs/copy-paste/copy-machine-animation-cv3.2";
+import { useBreakingPointEasterEgg } from "@/hooks/animations/easter-eggs/breaking-point/use-breaking-point-easter-egg-v2.3.3";
 import {
   RowFireHandle,
   RowFireOverlayHost,
 } from "@/hooks/animations/easter-eggs/lighting-striker/row-fire-animation";
+import { Canvas, Rect } from "@shopify/react-native-skia";
 
 type SearchFilter = "all" | GlobalSearchFilterKind;
 
@@ -117,6 +119,34 @@ const FILTERS: { label: string; value: SearchFilter }[] = [
   { label: "Actions", value: "action" },
 ];
 
+/* const SKIA_DEBUG_RUNTIME_ID = `${Date.now()}-${Math.random()
+  .toString(36)
+  .slice(2, 7)}`; */
+
+/* function SkiaDiagnosticCanvas({ mountId }: { mountId: number }) {
+  console.log("[Skia Diagnostic] Canvas rendered, mount:", mountId);
+
+  useEffect(() => {
+    console.log("[Skia Diagnostic] Canvas mounted:", mountId);
+
+    return () => {
+      console.log("[Skia Diagnostic] Canvas unmounted:", mountId);
+    };
+  }, [mountId]);
+
+  return (
+    <Canvas
+      key={mountId}
+      style={{
+        width: 100,
+        height: 100,
+        backgroundColor: "transparent",
+      }}
+    >
+      <Rect x={0} y={0} width={100} height={100} color="red" />
+    </Canvas>
+  );
+} */
 type Props = {
   visible: boolean;
   query: string;
@@ -156,13 +186,33 @@ export function GlobalSearchScreen({
   const [activeAnimatedEggId, setActiveAnimatedEggId] = useState<string | null>(
     null,
   );
+  //PID 27249
   const animationCanvasRef = useRef<View | null>(null);
   const keyboardVisibleRef = useRef(false);
   const easterEggKeyboardDismissPendingRef = useRef(false);
   const nukeKeyboardDismissPendingRef = useRef(false);
   const visibleRef = useRef(visible);
+  const [skiaDiagnosticMount, setSkiaDiagnosticMount] = useState(0);
+  const [skiaCanvas, setSkiaCanvas] = useState(false);
   visibleRef.current = visible;
+  /*   useEffect(() => {
+    console.log("[Skia Lifecycle] GlobalSearchScreen mounted");
+    console.log("[Skia Lifecycle] Runtime ID:", SKIA_DEBUG_RUNTIME_ID);
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      console.log("[Skia Lifecycle] AppState:", nextState);
+      console.log("[Skia Lifecycle] Search visible:", visibleRef.current);
+      console.log(
+        "[Skia Lifecycle] Active Easter egg:",
+        activeEggActivationRef.current,
+      );
+      console.log("[Skia Lifecycle] Runtime ID:", SKIA_DEBUG_RUNTIME_ID);
+    });
 
+    return () => {
+      console.log("[Skia Lifecycle] GlobalSearchScreen unmounted");
+      subscription.remove();
+    };
+  }, []); */
   const helloThereAnimation = useHelloThereEasterEggAnimation(theme.background);
   const noNoNo = useNoNoNoEasterEggAnimation();
   const sleepingZ = useSleepingZEasterEggAnimation();
@@ -203,7 +253,7 @@ export function GlobalSearchScreen({
   });
   const snake = useSnakeEasterEgg({ onSound: (name, n) => {} });
   const copyMachine = useCopyMachineAnimation();
-  const breakingPoint = useBreakingPointEasterEgg();
+  const breakingPoint = useBreakingPointEasterEgg(theme.background);
   // handlers: spaceInvaders: () => spaceInvaders.start(rowRef, animationCanvasRef)  (rowRef is already passed to your handlers)
   // render {spaceInvaders.overlayLayer} last inside animationCanvas
   // cancel it in your !visible effect, and add spaceInvaders.active to scrollEnabled
@@ -480,7 +530,7 @@ export function GlobalSearchScreen({
       // Reconcile the screen lock with Nuke's actual controller state.
       // This recovers if the completion callback was missed.
       const nukeIsRunning = nukeMyBacklog.isRunning();
-      console.log("isCopyMachine active", isCopyMachine);
+      /* console.log("isCopyMachine active", isCopyMachine);
       console.log(
         "isNukePump active",
         isNukePump,
@@ -490,7 +540,7 @@ export function GlobalSearchScreen({
       console.log(
         "is there anyt active easter egg activtion",
         activeEggActivationRef.current,
-      );
+      ); */
       if (
         activeEggActivationRef.current === "launch_sequence" &&
         !nukeIsRunning
@@ -520,13 +570,13 @@ export function GlobalSearchScreen({
         activeEggActivationRef.current === eggId
       ) {
         void breakingPoint.press(rowRef, animationCanvasRef, normalizedX);
-        console.log("BP 1st");
+        //console.log("BP 1st");
         return;
       }
 
       if (isCopyMachine && activeEggActivationRef.current === eggId) {
         copyMachine.press(rowRef, animationCanvasRef, pressedResult);
-        console.log("CM 1st");
+        //console.log("CM 1st");
         return;
       }
 
@@ -541,7 +591,7 @@ export function GlobalSearchScreen({
       if (isNukePump && nukeIsRunning) {
         activeEggActivationRef.current = eggId;
         nukeMyBacklog.press(rowRef, animationCanvasRef);
-        console.log("NMB 1st");
+        //console.log("NMB 1st");
         return;
       }
 
@@ -552,9 +602,9 @@ export function GlobalSearchScreen({
       ) {
         return;
       }
-      console.log(
+      /* console.log(
         "Ordinary one-shot or double tap activations cannot overlap another active Easter egg",
-      );
+      ); */
       // Shared keyboard preflight: dismiss before measuring/starting any first
       // activation, not only Nuke My Backlog. The pending ref prevents two taps
       // from racing the asynchronous keyboard close/reflow.
@@ -570,7 +620,7 @@ export function GlobalSearchScreen({
 
         if (!visibleRef.current) return;
       }
-      console.log("Keyboard dismissal", activeEggActivationRef.current);
+      //console.log("Keyboard dismissal", activeEggActivationRef.current);
       // Re-check after the await in case another activation acquired the lock.
       if (
         activeEggActivationRef.current ||
@@ -578,14 +628,14 @@ export function GlobalSearchScreen({
       ) {
         return;
       }
-      console.log(
+      /* console.log(
         "Re-check after the await in case another activation acquired the lock.",
         activeEggActivationRef.current,
-      );
+      ); */
       // Nuke remains the only multi-tap activation. Its first accepted press
       // acquires the screen-level lock synchronously through onFirstPress.
       if (isNukePump) {
-        console.log("NMB 2nd", activeEggActivationRef.current);
+        //console.log("NMB 2nd", activeEggActivationRef.current);
         nukeMyBacklog.press(rowRef, animationCanvasRef, {
           onFirstPress: () => {
             activeEggActivationRef.current = eggId;
@@ -609,7 +659,7 @@ export function GlobalSearchScreen({
       }
 
       if (isCopyMachine) {
-        console.log("CM 2nd", activeEggActivationRef.current);
+        // console.log("CM 2nd", activeEggActivationRef.current);
         copyMachine.press(rowRef, animationCanvasRef, pressedResult, {
           onFirstPress: () => {
             activeEggActivationRef.current = eggId;
@@ -634,7 +684,7 @@ export function GlobalSearchScreen({
       if (eggId === "breaking_point") {
         // Acquire the screen-level lock before async row measurement so a
         // different Easter egg cannot start during the measurement window.
-        console.log("BP 2nd", activeEggActivationRef.current);
+        //console.log("BP 2nd", activeEggActivationRef.current);
         activeEggActivationRef.current = eggId;
         const accepted = await breakingPoint.press(
           rowRef,
@@ -652,6 +702,11 @@ export function GlobalSearchScreen({
                 },
               );
             },
+            onFinished: () => {
+              if (activeEggActivationRef.current === eggId) {
+                activeEggActivationRef.current = null;
+              }
+            },
           },
         );
         if (
@@ -664,10 +719,10 @@ export function GlobalSearchScreen({
         return;
       }
 
-      console.log("NOW only single tap path", activeEggActivationRef.current);
+      //console.log("NOW only single tap path", activeEggActivationRef.current);
       if (egg.activation.kind === "animation") {
         const runAnimation = animationActivationHandlers[egg.activation.effect];
-        console.log(egg.activation.effect, "selected");
+        //console.log(egg.activation.effect, "selected");
         // An animation kind alone does not mean the effect is implemented.
         // Unknown effects remain discoverable in the registry but show the
         // existing staging alert and are not recorded as discovered.
@@ -716,7 +771,7 @@ export function GlobalSearchScreen({
       }
 
       activeEggActivationRef.current = eggId;
-      console.log("RICKROLL ONLY", activeEggActivationRef.current);
+      //console.log("RICKROLL ONLY", activeEggActivationRef.current);
       // If the user submits or activates an egg, retain their current query.
       controller.recordSubmittedSearch();
 
@@ -744,7 +799,7 @@ export function GlobalSearchScreen({
       } finally {
         activeEggActivationRef.current = null;
       }
-      console.log("final stage", activeEggActivationRef.current);
+      //console.log("final stage", activeEggActivationRef.current);
     },
 
     [
@@ -1288,6 +1343,28 @@ export function GlobalSearchScreen({
                     accessibilityLabel="Search everything"
                     onSubmitEditing={controller.recordSubmittedSearch}
                   />
+                  {/*                  {skiaCanvas && (
+                    <SkiaDiagnosticCanvas mountId={skiaDiagnosticMount} />
+                  )}
+                  <Pressable
+                    onPress={() => {
+                      console.log(
+                        "[Skia Diagnostic] Requesting Canvas remount",
+                      );
+                      setSkiaDiagnosticMount((value) => value + 1);
+                      setSkiaCanvas(!skiaCanvas);
+                    }}
+                    style={{
+                      position: "absolute",
+                      top: 100,
+                      right: 20,
+                      zIndex: 9999,
+                      backgroundColor: "white",
+                      padding: 12,
+                    }}
+                  >
+                    <Text style={{ color: "black" }}>Remount Skia</Text>
+                  </Pressable> */}
                 </View>
                 {/* Type filters */}
                 <View style={styles.filterControlsWrap}>

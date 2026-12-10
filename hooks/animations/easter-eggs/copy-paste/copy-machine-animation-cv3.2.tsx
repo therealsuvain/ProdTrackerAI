@@ -93,9 +93,21 @@ export const COPY_MACHINE_TUNING = {
   // Random horizontal variation at spawn.
   // Fraction of copy width, in either direction.
   spawnHorizontalJitterRatio: 0.045,
+  tapToSpawnMovementThreshold: 9,
 } as const;
 
 const POSE_STRIDE = 3;
+
+function waitFrames(count = 2): Promise<void> {
+  return new Promise((resolve) => {
+    let remaining = count;
+    const step = () => {
+      if (--remaining <= 0) resolve();
+      else requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+}
 
 function measureInWindow(ref: MeasurableRef): Promise<Rect | null> {
   return new Promise((resolve) => {
@@ -236,6 +248,12 @@ export function useCopyMachineAnimation(): CopyMachineAnimationController {
   const canvasOriginY = useSharedValue(0);
   const lastTouchRefresh = useSharedValue(0);
 
+  // Tracks whether a touch on a duplicated row becomes a tap or a drag.
+  const touchCandidateId = useSharedValue(-1);
+  const touchStartX = useSharedValue(0);
+  const touchStartY = useSharedValue(0);
+  const touchHasMoved = useSharedValue(false);
+
   const activeRef = useRef(false);
   const phaseRef = useRef<Phase>(null);
   const runIdRef = useRef(0);
@@ -247,6 +265,37 @@ export function useCopyMachineAnimation(): CopyMachineAnimationController {
     listeners: new Set(),
   });
   const clearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const canvasReadyRef = useRef(false);
+  const canvasReadyResolversRef = useRef<(() => void)[]>([]);
+
+  const handleSkiaCanvasLayout = useCallback(() => {
+    canvasReadyRef.current = true;
+    const resolvers = canvasReadyResolversRef.current;
+    canvasReadyResolversRef.current = [];
+    resolvers.forEach((resolve) => resolve());
+  }, []);
+
+  /*  const waitForCanvasReady = useCallback(async () => {
+    if (!canvasReadyRef.current) {
+      await new Promise<void>((resolve) => {
+        canvasReadyResolversRef.current.push(resolve);
+      });
+    }
+    await waitFrames(2);
+  }, []); */
+  const waitForCanvasReady = useCallback(async () => {
+    if (!canvasReadyRef.current) {
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        const timer = setTimeout(done, 500);
+        canvasReadyResolversRef.current.push(done);
+      });
+    }
+    await waitFrames(2);
+  }, []);
 
   const stopFrameOnRN = useCallback(() => {
     frameRef.current?.setActive(false);
@@ -296,6 +345,8 @@ export function useCopyMachineAnimation(): CopyMachineAnimationController {
       activeRef.current = false;
       phaseRef.current = null;
       earlyPressCountRef.current = 0;
+      canvasReadyRef.current = false;
+      canvasReadyResolversRef.current.splice(0).forEach((resolve) => resolve());
       const callback = callbacksRef.current.onFinished;
       callbacksRef.current = {};
       callback?.();
@@ -307,6 +358,7 @@ export function useCopyMachineAnimation(): CopyMachineAnimationController {
       spawnedCountShared,
       updatePileRectOnRN,
       world,
+      canvasReadyRef,
     ],
   );
 
@@ -457,7 +509,7 @@ export function useCopyMachineAnimation(): CopyMachineAnimationController {
     frameRef.current?.setActive(true);
   }, []);
 
-  const dragGesture = useMemo(() => {
+  /*   const dragGesture = useMemo(() => {
     return Gesture.Pan()
       .manualActivation(true)
       .maxPointers(1)
@@ -522,8 +574,182 @@ export function useCopyMachineAnimation(): CopyMachineAnimationController {
         world.value = { ...currentWorld };
         scheduleOnRN(activateFrame);
       });
-  }, [activateFrame, canvasOriginX, canvasOriginY, world]);
+  }, [activateFrame, canvasOriginX, canvasOriginY, world]); */
 
+  const dragGesture = useMemo(() => {
+    return Gesture.Pan()
+      .manualActivation(true)
+      .maxPointers(1)
+
+      .onTouchesDown((event, stateManager) => {
+        "worklet";
+
+        const touch = event.allTouches[0];
+        const currentWorld = world.value;
+
+        if (
+          !touch ||
+          !currentWorld ||
+          !currentWorld.active ||
+          currentWorld.clearing
+        ) {
+          stateManager.fail();
+          return;
+        }
+
+        const x = touch.absoluteX - canvasOriginX.value;
+        const y = touch.absoluteY - canvasOriginY.value;
+
+        const id = hitTestCopy(currentWorld, x, y);
+
+        if (id < 0) {
+          stateManager.fail();
+          return;
+        }
+
+        // Don't start dragging immediately. First determine whether
+        // this touch is going to become a tap or a drag.
+        touchCandidateId.value = id;
+        touchStartX.value = x;
+        touchStartY.value = y;
+        touchHasMoved.value = false;
+      })
+
+      .onTouchesMove((event, stateManager) => {
+        "worklet";
+
+        if (touchCandidateId.value < 0 || touchHasMoved.value) return;
+
+        const touch = event.allTouches[0];
+        const currentWorld = world.value;
+
+        if (!touch || !currentWorld || !currentWorld.active) return;
+
+        const x = touch.absoluteX - canvasOriginX.value;
+        const y = touch.absoluteY - canvasOriginY.value;
+
+        const dx = x - touchStartX.value;
+        const dy = y - touchStartY.value;
+
+        const distance = Math.hypot(dx, dy);
+
+        // Still within the tap threshold. Wait for more movement.
+        if (distance < COPY_MACHINE_TUNING.tapToSpawnMovementThreshold) {
+          return;
+        }
+
+        // Movement exceeded the threshold: this is a drag.
+        const id = touchCandidateId.value;
+        const body = currentWorld.bodies.find((item) => item.id === id);
+
+        if (!body) {
+          touchCandidateId.value = -1;
+          stateManager.fail();
+          return;
+        }
+
+        const startDx = touchStartX.value - body.x;
+        const startDy = touchStartY.value - body.y;
+
+        currentWorld.dragBodyId = id;
+        currentWorld.dragLocalX = body.cos * startDx + body.sin * startDy;
+        currentWorld.dragLocalY = -body.sin * startDx + body.cos * startDy;
+
+        currentWorld.dragTargetX = x;
+        currentWorld.dragTargetY = y;
+
+        touchHasMoved.value = true;
+
+        wakeAllCopies(currentWorld);
+        world.value = { ...currentWorld };
+
+        stateManager.activate();
+        scheduleOnRN(activateFrame);
+      })
+
+      .onTouchesUp((_event, stateManager) => {
+        "worklet";
+
+        const isTap = touchCandidateId.value >= 0 && !touchHasMoved.value;
+
+        if (isTap) {
+          const currentWorld = world.value;
+
+          if (currentWorld && currentWorld.active && !currentWorld.clearing) {
+            const totalCommitted =
+              spawnedCountShared.value + pendingSpawns.value;
+
+            if (totalCommitted < COPY_MACHINE_TUNING.maxQueuedPresses) {
+              // Reuse the existing spawn queue. No new physics path.
+              pendingSpawns.value += 1;
+              scheduleOnRN(activateFrame);
+            }
+          }
+
+          // This was a tap, not a Pan gesture.
+          stateManager.fail();
+        }
+
+        touchCandidateId.value = -1;
+        touchHasMoved.value = false;
+      })
+
+      .onTouchesCancelled(() => {
+        "worklet";
+        touchCandidateId.value = -1;
+        touchHasMoved.value = false;
+      })
+
+      .onUpdate((event) => {
+        "worklet";
+
+        const currentWorld = world.value;
+        if (!currentWorld || currentWorld.dragBodyId < 0) return;
+
+        currentWorld.dragTargetX = event.absoluteX - canvasOriginX.value;
+        currentWorld.dragTargetY = event.absoluteY - canvasOriginY.value;
+
+        world.value = { ...currentWorld };
+      })
+
+      .onEnd((event) => {
+        "worklet";
+
+        const currentWorld = world.value;
+        if (!currentWorld || currentWorld.dragBodyId < 0) return;
+
+        releaseDraggedCopy(currentWorld, event.velocityX, event.velocityY);
+
+        world.value = { ...currentWorld };
+        scheduleOnRN(activateFrame);
+      })
+
+      .onFinalize(() => {
+        "worklet";
+
+        touchCandidateId.value = -1;
+        touchHasMoved.value = false;
+
+        const currentWorld = world.value;
+        if (!currentWorld || currentWorld.dragBodyId < 0) return;
+
+        releaseDraggedCopy(currentWorld, 0, 0);
+        world.value = { ...currentWorld };
+
+        scheduleOnRN(activateFrame);
+      });
+  }, [
+    activateFrame,
+    canvasOriginX,
+    canvasOriginY,
+    world,
+    touchCandidateId,
+    touchStartX,
+    touchStartY,
+    touchHasMoved,
+    spawnedCountShared,
+    pendingSpawns,
+  ]);
   const beginMeasurement = useCallback(
     async (
       rowRectPromise: Promise<Rect | null>,
@@ -661,22 +887,28 @@ export function useCopyMachineAnimation(): CopyMachineAnimationController {
       // Snapshot AND measure before onFirstPress can update search state or
       // unmount/reorder the result row. measureInWindow dispatches immediately;
       // awaiting these promises later does not re-measure a possibly removed row.
-      const rowRectPromise = measureInWindow(rowRef);
-      const canvasRectPromise = measureInWindow(canvasRef);
-      const rowImagePromise = snapshotRow(rowRef);
-      try {
-        callbacks.onFirstPress?.();
-      } catch (error) {
-        console.warn("[Copy Machine] First-press callback failed.", error);
-        finishSession(runId);
-        return;
-      }
-      void beginMeasurement(
-        rowRectPromise,
-        canvasRectPromise,
-        rowImagePromise,
-        runId,
-      );
+      // Wait 2 frames so the empty <Canvas> mounts and initializes Skia
+      // before makeImageFromView() runs on a cold Android process.
+      void waitForCanvasReady().then(() => {
+        if (runId !== runIdRef.current) return;
+
+        const rowRectPromise = measureInWindow(rowRef);
+        const canvasRectPromise = measureInWindow(canvasRef);
+        const rowImagePromise = snapshotRow(rowRef);
+        try {
+          callbacks.onFirstPress?.();
+        } catch (error) {
+          console.warn("[Copy Machine] First-press callback failed.", error);
+          finishSession(runId);
+          return;
+        }
+        void beginMeasurement(
+          rowRectPromise,
+          canvasRectPromise,
+          rowImagePromise,
+          runId,
+        );
+      });
     },
     [
       beginMeasurement,
@@ -724,6 +956,8 @@ export function useCopyMachineAnimation(): CopyMachineAnimationController {
       pendingSpawns.value = 0;
       activeRef.current = false;
       phaseRef.current = null;
+      canvasReadyRef.current = false;
+      canvasReadyResolversRef.current.splice(0).forEach((resolve) => resolve());
       const callback = callbacksRef.current.onFinished;
       callbacksRef.current = {};
       callback?.();
@@ -753,7 +987,7 @@ export function useCopyMachineAnimation(): CopyMachineAnimationController {
       accessible={false}
       style={[StyleSheet.absoluteFill, { zIndex: 100, elevation: 100 }]}
     >
-      {active && image && (
+      {/* {active && image && (
         <View
           pointerEvents="none"
           accessible={false}
@@ -761,13 +995,25 @@ export function useCopyMachineAnimation(): CopyMachineAnimationController {
         >
           <Canvas style={StyleSheet.absoluteFill}>{sprites}</Canvas>
         </View>
+      )} */}
+      {active && (
+        <View
+          pointerEvents="none"
+          accessible={false}
+          style={StyleSheet.absoluteFill}
+          onLayout={handleSkiaCanvasLayout}
+        >
+          <Canvas pointerEvents="none" style={StyleSheet.absoluteFill}>
+            {image ? sprites : null}
+          </Canvas>
+        </View>
       )}
 
       {active && image && (
         <PileTouchLayer store={touchStoreRef.current} gesture={dragGesture} />
       )}
 
-      {active && capacityReached && (
+      {active && bodyCount > 1 && (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Clear duplicated rows"
@@ -810,7 +1056,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 3 },
   },
   clearButtonText: {
-    color: "#FFFFFF",
+    color: "#313131",
     fontWeight: "700",
     fontSize: 14,
   },

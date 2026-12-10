@@ -1,5 +1,6 @@
 // Pure Space Invaders game logic. No React / React Native imports so it can be
-// unit-tested headlessly. World space is the arcade's 224 x 256 pixel grid.
+// unit-tested headlessly. World space is 224 wide x dynamic worldH tall
+// (default 256 for classic arcade ratio; expands vertically on tall screens).
 
 import { BITMAPS } from "./space-invaders-sprites";
 
@@ -68,6 +69,7 @@ export type GameEventName =
   | "playerHit"
   | "ufoSpawn"
   | "ufoHit"
+  | "ufoEnd"
   | "bossWarning"
   | "bossHit"
   | "bossStage"
@@ -143,7 +145,20 @@ export interface Boss {
   pattern: number;
 }
 
-export interface Game {
+export interface WorldLayout {
+  worldH: number;
+  groundY: number;
+  playerY: number;
+  shieldY: number;
+  ufoY: number;
+  bossY: number;
+  formStartY: number;
+  rowStep: number;
+  dropPx: number;
+  speedScale: number;
+}
+
+export interface Game extends WorldLayout {
   runId: number;
   level: 1 | 2;
   phase: Phase;
@@ -212,6 +227,67 @@ export const INVADER_POINTS: Record<InvaderKind, number> = {
 const clamp = (v: number, lo: number, hi: number) =>
   Math.min(hi, Math.max(lo, v));
 
+export function computeWorldLayout(rawWorldH = WORLD_H): WorldLayout {
+  const worldH = Math.max(WORLD_H, Math.round(rawWorldH));
+  const extraH = worldH - WORLD_H;
+
+  if (extraH <= 0) {
+    return {
+      worldH: WORLD_H,
+      groundY: GROUND_Y,
+      playerY: PLAYER_Y,
+      shieldY: SHIELD_Y,
+      ufoY: UFO_Y,
+      bossY: BOSS_Y,
+      formStartY: FORM_START_Y,
+      rowStep: CELL,
+      dropPx: DROP_PX,
+      speedScale: 1,
+    };
+  }
+
+  const groundY = worldH - 17;
+  const playerY = groundY - 23;
+  const shieldY = playerY - 32 - Math.min(12, Math.round(extraH * 0.06));
+  const ufoY = UFO_Y + Math.min(10, Math.round(extraH * 0.05));
+  const bossY = ufoY + 14;
+  const rowStep = CELL + Math.min(5, Math.floor(extraH / 30));
+  const formStartY = ufoY + 32 + Math.min(14, Math.round(extraH * 0.06));
+  const formHeight = (ROW_KINDS.length - 1) * rowStep + INVADER_H;
+  const dropSpan = Math.max(64, playerY - (formStartY + formHeight));
+  const dropPx = clamp(Math.round(dropSpan / 11), DROP_PX, 15);
+  const speedScale = Math.sqrt(worldH / WORLD_H);
+
+  return {
+    worldH,
+    groundY,
+    playerY,
+    shieldY,
+    ufoY,
+    bossY,
+    formStartY,
+    rowStep,
+    dropPx,
+    speedScale,
+  };
+}
+
+export function resizeGameWorld(g: Game, nextWorldH: number) {
+  const layout = computeWorldLayout(nextWorldH);
+  if (g.worldH === layout.worldH) return;
+
+  const prevFormStartY = g.formStartY;
+  const prevRowStep = g.rowStep;
+  Object.assign(g, layout);
+
+  const deltaFormY = g.formStartY - prevFormStartY;
+  g.formY = Math.max(g.formStartY, g.formY + deltaFormY);
+  if (prevRowStep !== g.rowStep) g.killVersion++;
+
+  for (const s of g.shields) s.y = g.shieldY;
+  g.shieldVersion++;
+}
+
 function overlap(
   ax: number,
   ay: number,
@@ -227,6 +303,12 @@ function overlap(
 
 function emit(g: Game, name: GameEventName, n?: number) {
   g.events.push({ name, n });
+}
+
+function deactivateUfo(g: Game) {
+  if (!g.ufo.active) return;
+  g.ufo.active = false;
+  emit(g, "ufoEnd");
 }
 
 function addExplosion(
@@ -254,7 +336,7 @@ export function invaderRect(g: Game, inv: Invader) {
   const w = INVADER_W[inv.kind];
   return {
     x: g.formX + inv.col * CELL + ((CELL - w) >> 1),
-    y: g.formY + inv.row * CELL,
+    y: g.formY + inv.row * g.rowStep,
     w,
     h: INVADER_H,
   };
@@ -265,8 +347,10 @@ export function isEndPhase(g: Game) {
 }
 
 // ---- Construction (split in steps so the loading screen can show them) -----
-export function createGame(hi: number): Game {
+export function createGame(hi: number, worldH = WORLD_H): Game {
+  const layout = computeWorldLayout(worldH);
   return {
+    ...layout,
     runId: ++runCounter,
     level: 1,
     phase: "ready",
@@ -284,7 +368,7 @@ export function createGame(hi: number): Game {
     invaders: [],
     aliveCount: 0,
     formX: FORM_START_X,
-    formY: FORM_START_Y,
+    formY: layout.formStartY,
     formDir: 1,
     formFrame: 0,
     stepTimer: 0,
@@ -318,7 +402,7 @@ export function spawnFormation(g: Game) {
   }
   g.aliveCount = g.invaders.length;
   g.formX = FORM_START_X;
-  g.formY = FORM_START_Y;
+  g.formY = g.formStartY;
   g.formDir = 1;
   g.formFrame = 0;
   g.stepTimer = 0;
@@ -335,7 +419,7 @@ export function buildShields(g: Game) {
         px[y * SHIELD_W + xx] = bm.rows[y][xx] === "X" ? 1 : 0;
       }
     }
-    return { x, y: SHIELD_Y, px, version: 0 };
+    return { x, y: g.shieldY, px, version: 0 };
   });
   g.shieldVersion++;
 }
@@ -356,8 +440,8 @@ export function primeBoss(g: Game) {
   };
 }
 
-export function createReadyGame(hi: number): Game {
-  const g = createGame(hi);
+export function createReadyGame(hi: number, worldH = WORLD_H): Game {
+  const g = createGame(hi, worldH);
   spawnFormation(g);
   buildShields(g);
   primeBoss(g);
@@ -365,8 +449,8 @@ export function createReadyGame(hi: number): Game {
 }
 
 /** Runs a throwaway simulation so JIT / allocations are warm before play. */
-export function warmUpEngine(frames = 240) {
-  const g = createReadyGame(0);
+export function warmUpEngine(frames = 240, worldH = WORLD_H) {
+  const g = createReadyGame(0, worldH);
   g.phase = "playing";
   const input: GameInput = { left: false, right: false, fire: true };
   for (let i = 0; i < frames; i++) {
@@ -389,7 +473,7 @@ function endRun(g: Game, reason: "shot" | "invaded" | "victory") {
   g.newRecord = g.score > g.startHi;
   g.playerBullet = null;
   g.alienBullets = [];
-  g.ufo.active = false;
+  deactivateUfo(g);
   if (reason === "victory") {
     setPhase(g, "victory");
     emit(g, "victory");
@@ -403,6 +487,7 @@ function endRun(g: Game, reason: "shot" | "invaded" | "victory") {
 function killPlayer(g: Game) {
   g.lives = Math.max(0, g.lives - 1);
   g.playerBullet = null;
+  deactivateUfo(g);
   setPhase(g, "playerDying");
   emit(g, "playerHit");
 }
@@ -416,7 +501,7 @@ function beginBoss(g: Game) {
   g.aliveCount = 0;
   g.alienBullets = [];
   g.playerBullet = null;
-  g.ufo.active = false;
+  deactivateUfo(g);
   buildShields(g);
   setPhase(g, "bossIntro");
   emit(g, "bossWarning");
@@ -469,7 +554,7 @@ function trampleShields(g: Game) {
   for (const inv of g.invaders) {
     if (!inv.alive) continue;
     const r = invaderRect(g, inv);
-    if (r.y + r.h < SHIELD_Y) continue;
+    if (r.y + r.h < g.shieldY) continue;
     for (const s of g.shields) {
       const ox0 = Math.max(r.x, s.x);
       const ox1 = Math.min(r.x + r.w, s.x + SHIELD_W);
@@ -504,17 +589,17 @@ function movePlayer(g: Game, input: GameInput, dt: number) {
 
 function tryFire(g: Game, input: GameInput) {
   if (!input.fire || g.playerBullet) return;
-  g.playerBullet = { x: Math.round(g.playerX) + 6, y: PLAYER_Y - 4 };
+  g.playerBullet = { x: Math.round(g.playerX) + 6, y: g.playerY - 4 };
   g.shotsFired++;
   emit(g, "shoot");
 }
 
 function hitUfo(g: Game, b: { x: number; y: number }) {
   if (!g.ufo.active) return false;
-  if (!overlap(b.x, b.y, 1, 4, g.ufo.x, UFO_Y, UFO_W, UFO_H)) return false;
+  if (!overlap(b.x, b.y, 1, 4, g.ufo.x, g.ufoY, UFO_W, UFO_H)) return false;
   const pts = UFO_TABLE[g.shotsFired % UFO_TABLE.length];
   addScore(g, pts);
-  addExplosion(g, g.ufo.x, UFO_Y, "ufoBoom", 0.9, String(pts));
+  addExplosion(g, g.ufo.x, g.ufoY, "ufoBoom", 0.9, String(pts));
   g.ufo.active = false;
   emit(g, "ufoHit");
   return true;
@@ -523,12 +608,12 @@ function hitUfo(g: Game, b: { x: number; y: number }) {
 function hitInvader(g: Game, b: { x: number; y: number }) {
   if (g.level !== 1) return false;
   // Cheap reject: most bullet steps are nowhere near the formation.
-  if (b.y + 4 < g.formY || b.y > g.formY + ROW_KINDS.length * CELL) return false;
+  if (b.y + 4 < g.formY || b.y > g.formY + ROW_KINDS.length * g.rowStep) return false;
   for (const inv of g.invaders) {
     if (!inv.alive) continue;
     const w = INVADER_W[inv.kind];
     const rx = g.formX + inv.col * CELL + ((CELL - w) >> 1);
-    const ry = g.formY + inv.row * CELL;
+    const ry = g.formY + inv.row * g.rowStep;
     if (!overlap(b.x, b.y, 1, 4, rx, ry, w, INVADER_H)) continue;
     inv.alive = false;
     g.aliveCount--;
@@ -587,7 +672,7 @@ function hitShield(g: Game, b: { x: number; y: number }) {
 
 function updatePlayerBullet(g: Game, dt: number) {
   if (!g.playerBullet) return;
-  let remaining = PLAYER_BULLET_SPEED * dt;
+  let remaining = PLAYER_BULLET_SPEED * g.speedScale * dt;
   while (remaining > 0 && g.playerBullet) {
     const step = Math.min(2, remaining);
     remaining -= step;
@@ -625,7 +710,7 @@ function stepFormationOnce(g: Game) {
 
   const dx = g.formDir * STEP_PX;
   if (minX + dx < EDGE_L || maxX + dx > EDGE_R) {
-    g.formY += DROP_PX;
+    g.formY += g.dropPx;
     g.formDir = g.formDir === 1 ? -1 : 1;
   } else {
     g.formX += dx;
@@ -642,7 +727,7 @@ function stepFormationOnce(g: Game) {
     const r = invaderRect(g, inv);
     lowest = Math.max(lowest, r.y + r.h);
   }
-  if (lowest >= PLAYER_Y) endRun(g, "invaded");
+  if (lowest >= g.playerY) endRun(g, "invaded");
 }
 
 function stepInvaders(g: Game, dt: number) {
@@ -711,7 +796,7 @@ function alienFire(g: Game, dt: number) {
   const kinds: AlienBulletKind[] = ["rolling", "plunger", "squiggly"];
   const kind = kinds[g.bulletKindCycle++ % kinds.length];
   const r = invaderRect(g, shooter);
-  const speed = 92 + (1 - g.aliveCount / 55) * 55;
+  const speed = (92 + (1 - g.aliveCount / 55) * 55) * g.speedScale;
   pushBullet(g, r.x + r.w / 2 - 1, r.y + r.h, 0, speed, kind);
   g.alienFireTimer = (0.45 + Math.random() * 0.7) * (0.5 + (0.5 * g.aliveCount) / 55);
 }
@@ -719,7 +804,7 @@ function alienFire(g: Game, dt: number) {
 function updateUfo(g: Game, dt: number) {
   if (g.ufo.active) {
     g.ufo.x += g.ufo.dir * UFO_SPEED * dt;
-    if (g.ufo.x > WORLD_W || g.ufo.x + UFO_W < 0) g.ufo.active = false;
+    if (g.ufo.x > WORLD_W || g.ufo.x + UFO_W < 0) deactivateUfo(g);
     return;
   }
   g.ufoTimer -= dt;
@@ -741,8 +826,8 @@ function bossFire(g: Game, boss: Boss) {
   const ox = boss.x + boss.w / 2 - 2.5;
   const oy = boss.y + boss.h - 2;
   const px = g.playerX + PLAYER_W / 2;
-  const aim = clamp(Math.atan2(PLAYER_Y - oy, px - ox), 0.45, Math.PI - 0.45);
-  const speed = 80 + 12 * boss.stage;
+  const aim = clamp(Math.atan2(g.playerY - oy, px - ox), 0.45, Math.PI - 0.45);
+  const speed = (80 + 12 * boss.stage) * g.speedScale;
 
   let angles: number[];
   if (boss.stage === 1) angles = [aim];
@@ -772,7 +857,7 @@ function updateBoss(g: Game, dt: number) {
   boss.t += dt * (0.75 + 0.3 * (stage - 1));
   const amp = (WORLD_W - boss.w - 16) / 2;
   boss.x = (WORLD_W - boss.w) / 2 + Math.sin(boss.t) * amp;
-  boss.y = BOSS_Y + (stage === 3 ? Math.sin(boss.t * 1.7) * 6 : 0);
+  boss.y = g.bossY + (stage === 3 ? Math.sin(boss.t * 1.7) * 6 : 0);
   if (boss.flash > 0) boss.flash = Math.max(0, boss.flash - dt);
 
   boss.fireTimer -= dt;
@@ -784,10 +869,10 @@ function updateBoss(g: Game, dt: number) {
 
 // ---- Alien bullets ---------------------------------------------------------
 function resolveAlienBullet(g: Game, b: AlienBullet): boolean {
-  if (b.x < -8 || b.x > WORLD_W + 8 || b.y > WORLD_H) return true;
+  if (b.x < -8 || b.x > WORLD_W + 8 || b.y > g.worldH) return true;
 
-  if (b.y + b.h >= GROUND_Y) {
-    addExplosion(g, b.x + b.w / 2 - 3, GROUND_Y - 5, "alienBoom", 0.3);
+  if (b.y + b.h >= g.groundY) {
+    addExplosion(g, b.x + b.w / 2 - 3, g.groundY - 5, "alienBoom", 0.3);
     return true;
   }
 
@@ -802,7 +887,7 @@ function resolveAlienBullet(g: Game, b: AlienBullet): boolean {
 
   if (
     g.phase === "playing" &&
-    overlap(b.x, b.y, b.w, b.h, g.playerX, PLAYER_Y, PLAYER_W, PLAYER_H)
+    overlap(b.x, b.y, b.w, b.h, g.playerX, g.playerY, PLAYER_W, PLAYER_H)
   ) {
     killPlayer(g);
     return true;
@@ -845,7 +930,7 @@ function updatePlaying(g: Game, input: GameInput, dt: number) {
     if (g.aliveCount === 0) {
       g.playerBullet = null;
       g.alienBullets = [];
-      g.ufo.active = false;
+      deactivateUfo(g);
       setPhase(g, "waveClear");
       emit(g, "waveClear");
       return;
@@ -905,7 +990,7 @@ export function updateGame(g: Game, input: GameInput, dt: number) {
         const p = clamp(g.phaseTime / 1.8, 0, 1);
         const eased = 1 - Math.pow(1 - p, 3);
         boss.x = (WORLD_W - boss.w) / 2;
-        boss.y = -boss.h + (BOSS_Y + boss.h) * eased;
+        boss.y = -boss.h + (g.bossY + boss.h) * eased;
       }
       if (g.phaseTime >= BOSS_INTRO_TIME) {
         if (boss) boss.fireTimer = 1.4;

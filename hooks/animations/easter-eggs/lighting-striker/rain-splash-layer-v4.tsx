@@ -1,7 +1,7 @@
 import React, { memo, useMemo } from "react";
 import { Path, usePathValue } from "@shopify/react-native-skia";
 import type { SharedValue } from "react-native-reanimated";
-import type { RainSplashSurface } from "./rain-splash-surface-registry";
+import type { RainSplashSurface } from "./rain-splash-surface-registry-v2";
 
 type Range = readonly [number, number];
 
