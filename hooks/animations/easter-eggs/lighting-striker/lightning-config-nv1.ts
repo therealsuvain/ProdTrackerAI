@@ -318,7 +318,7 @@ export const LIGHTNING_STRIKER_TUNING: LightningStrikerConfig = {
     },
     chainStrike: {
       enabled: true,
-      chance: 1, // Set to 1 while testing; restore to 0.04 afterwards.
+      chance: 0.2, // Set to 1 while testing; restore to 0.04 afterwards.
       additionalTargetCountRange: [4, 5],
       /* timing: {
         leaderDurationMs: 480,
@@ -374,7 +374,7 @@ export const LIGHTNING_STRIKER_TUNING: LightningStrikerConfig = {
     },
     powerCut: {
       enabled: true,
-      chance: 0, //1,//0.05, // 5% per lightning activation. Set to 1 while testing.
+      chance: 0.2, //1,//0.05, // 5% per lightning activation. Set to 1 while testing.
 
       // The short-circuit recording has ~480 ms of leading silence.
       // Seeking past it makes the electrical sound audible immediately.
@@ -418,7 +418,7 @@ export const LIGHTNING_STRIKER_TUNING: LightningStrikerConfig = {
     },
     rain: {
       enabled: true,
-      chance: 0, //0.05, // Per-lightning-activation chance when specialEvent is "random".
+      chance: 0.2, //0.05, // Per-lightning-activation chance when specialEvent is "random".
 
       // Full-density rain, followed by a gradual reduction in active droplet emitters.
       heavyDurationRangeMs: [10000, 15000],

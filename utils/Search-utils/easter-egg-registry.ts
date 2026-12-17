@@ -113,6 +113,16 @@ const easterEggs = [
             effect: "breakingPoint",
         },
     },
+    {
+        id: "steam_fog",
+        triggers: ["fogger", "pressure cooker", "fog", "steam"],
+        title: "Steam up",
+        subtitle: "Wipe your Scren clean",
+        activation: {
+            kind: "animation",
+            effect: "steamFog",
+        },
+    },
 
 ] satisfies readonly GlobalSearchEasterEggDefinition[];
 

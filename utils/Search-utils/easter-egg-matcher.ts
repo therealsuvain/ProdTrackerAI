@@ -54,6 +54,10 @@ const EASTER_EGG_PRESENTATION: Record<
     breaking_point: {
         icon: "glass-fragile",
         accentColor: "#025dc5",
+    },
+    steam_fog: {
+        icon: "smoke",
+        accentColor: '#ffffff'
     }
 };
 

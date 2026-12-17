@@ -83,6 +83,7 @@ import {
   RowFireOverlayHost,
 } from "@/hooks/animations/easter-eggs/lighting-striker/row-fire-animation";
 import { Canvas, Rect } from "@shopify/react-native-skia";
+import { useSteamFogAnimation } from "@/hooks/animations/easter-eggs/fogger/use-steam-fog-animation-v8";
 
 type SearchFilter = "all" | GlobalSearchFilterKind;
 
@@ -254,6 +255,37 @@ export function GlobalSearchScreen({
   const snake = useSnakeEasterEgg({ onSound: (name, n) => {} });
   const copyMachine = useCopyMachineAnimation();
   const breakingPoint = useBreakingPointEasterEgg(theme.background);
+  const steamFog = useSteamFogAnimation({
+    assets: {
+      condensationBase: require("@/assets/easter-eggs/steam-fog/Misty Condensation on Glass.png"),
+      condensationHighlights: require("@/assets/easter-eggs/steam-fog/condensation-overlay.png"),
+      wipeBrush: require("@/assets/easter-eggs/steam-fog/wipe-brush-soft.png"),
+      waterDrops: [
+        require("@/assets/easter-eggs/steam-fog/water-drop_v1.png"),
+        require("@/assets/easter-eggs/steam-fog/water-drop_v2.png"),
+        require("@/assets/easter-eggs/steam-fog/water-drop_v3.png"),
+      ],
+      whaleTailFluke: require("@/assets/easter-eggs/steam-fog/a_highly_detailed_fantasy_whale_tail_illustration.png"),
+      octopusTentacle: require("@/assets/easter-eggs/steam-fog/thin_tentacle.png"),
+      tidalWaveCrest: require("@/assets/easter-eggs/steam-fog/long_tidal_wave.png"),
+    },
+    audio: {
+      steamBlast: require("@/assets/easter-eggs/steam-fog/audio/dragon-studio-steam-hissing-386157.mp3"),
+      wipeSqueak: [
+        require("@/assets/easter-eggs/steam-fog/audio/floraphonic-glass-rub-squeak-7-183943.mp3"),
+        require("@/assets/easter-eggs/steam-fog/audio/floraphonic-glass-rub-squeak-2-183938.mp3"),
+        require("@/assets/easter-eggs/steam-fog/audio/floraphonic-glass-rub-squeak-4-183940.mp3"),
+        require("@/assets/easter-eggs/steam-fog/audio/floraphonic-glass-rub-squeak-6-183942.mp3"),
+
+        // Add more squeak clips here if you have multiple variations
+      ],
+      drip: require("@/assets/easter-eggs/steam-fog/audio/freesound_community-water-drip-45622.mp3"),
+      clearChime: require("@/assets/easter-eggs/steam-fog/audio/universfield-clear-bell-chime-487898.mp3"),
+      exitThwop: require("@/assets/easter-eggs/steam-fog/audio/freesound_community-thwop-91757.mp3"),
+      tidalWaveWash: require("@/assets/easter-eggs/steam-fog/audio/catfox_alex-ocean-wave-medium-236012.mp3"),
+      tentacleSwipe: require("@/assets/easter-eggs/steam-fog/audio/floraphonic-glass-rub-squeak-5-183941.mp3"),
+    },
+  });
   // handlers: spaceInvaders: () => spaceInvaders.start(rowRef, animationCanvasRef)  (rowRef is already passed to your handlers)
   // render {spaceInvaders.overlayLayer} last inside animationCanvas
   // cancel it in your !visible effect, and add spaceInvaders.active to scrollEnabled
@@ -456,9 +488,6 @@ export function GlobalSearchScreen({
         }),
 
       // Lightning is a standalone one-shot animation. Do not also call
-      // sequence.activate() for this effect.
-      /*  lightningStrike: () =>
-        lightningStrikerRef.current?.start() ?? Promise.resolve(false), */
       lightningStrike: (rowRef) =>
         lightningStrikerRef.current?.start({
           specialEvent: "random",
@@ -471,12 +500,15 @@ export function GlobalSearchScreen({
         spaceInvaders.start(rowRef, animationCanvasRef),
       pacman: (rowRef) => pacman.start(rowRef, animationCanvasRef),
       snake: (rowRef) => snake.start(rowRef, animationCanvasRef),
+      steamFog: (rowRef) =>
+        steamFog.start(animationCanvasRef, { exitVariant: "whaleTail" }),
     }),
     [
       sequence.activate,
       helloThereAnimation.start,
       noNoNo.start,
       sleepingZ.start,
+      steamFog.start,
     ],
   );
 
@@ -489,37 +521,6 @@ export function GlobalSearchScreen({
     ) => {
       const egg = GLOBAL_SEARCH_EASTER_EGGS_BY_ID.get(eggId);
       if (!egg) return;
-      // The Copy Machine accepts every press while its pile is active.
-      // The controller creates one physical visual copy per accepted tap.
-      /* if (eggId === "copy_paste" && egg.activation.kind === "animation") {
-        if (
-          activeEggActivationRef.current &&
-          activeEggActivationRef.current !== eggId
-        ) {
-          return;
-        }
-        console.log("asdsad");
-        copyMachine.press(rowRef, animationCanvasRef, pressedResult, {
-          onFirstPress: () => {
-            activeEggActivationRef.current = eggId;
-            controller.recordSubmittedSearch();
-            void recordGlobalSearchEasterEggDiscovery(eggId).catch(
-              (storageError) => {
-                console.warn(
-                  "[Global Search] Couldn't persist Easter egg discovery.",
-                  storageError,
-                );
-              },
-            );
-          },
-          onFinished: () => {
-            if (activeEggActivationRef.current === eggId) {
-              activeEggActivationRef.current = null;
-            }
-          },
-        });
-        return;
-      } */
       const isCopyMachine =
         eggId === "copy_paste" && egg.activation.kind === "animation";
 
@@ -530,17 +531,7 @@ export function GlobalSearchScreen({
       // Reconcile the screen lock with Nuke's actual controller state.
       // This recovers if the completion callback was missed.
       const nukeIsRunning = nukeMyBacklog.isRunning();
-      /* console.log("isCopyMachine active", isCopyMachine);
-      console.log(
-        "isNukePump active",
-        isNukePump,
-        "is it running",
-        nukeIsRunning,
-      );
-      console.log(
-        "is there anyt active easter egg activtion",
-        activeEggActivationRef.current,
-      ); */
+
       if (
         activeEggActivationRef.current === "launch_sequence" &&
         !nukeIsRunning
@@ -549,19 +540,6 @@ export function GlobalSearchScreen({
       }
       // Allow another Easter egg to replace Nuke if the user abandons
       // it before completing the manual pumping interaction.
-      /*  const nukeCanBeInterrupted =
-        activeEggActivationRef.current === "launch_sequence" &&
-        (nukeMyBacklog.stage === "measuring" ||
-          nukeMyBacklog.stage === "pumping");
-
-      if (nukeCanBeInterrupted && !isNukePump) {
-        nukeMyBacklog.cancel();
-
-        // Defensive cleanup; cancel() also invokes the onFinished callback.
-        if (activeEggActivationRef.current === "launch_sequence") {
-          activeEggActivationRef.current = null;
-        }
-      } */
 
       // Breaking Point is intentionally progressive: accepted taps extend the
       // same fracture network while its screen-level interaction lock is held.
@@ -582,10 +560,6 @@ export function GlobalSearchScreen({
 
       // Nuke's repeated taps are part of its active interaction. Forward them
       // before the general one-shot lock and keyboard preflight.
-      /* if (isNukePump && activeEggActivationRef.current === eggId) {
-        nukeMyBacklog.press(rowRef, animationCanvasRef);
-        return;
-      } */
       // Forward repeated taps while Nuke is genuinely active.
       // Also restore the screen lock if it was unexpectedly out of sync.
       if (isNukePump && nukeIsRunning) {
@@ -815,425 +789,6 @@ export function GlobalSearchScreen({
       breakingPoint.stage,
     ],
   );
-  // const waitForKeyboardDismissal = useCallback(
-  //   () =>
-  //     new Promise<void>((resolve) => {
-  //       if (!keyboardVisibleRef.current) {
-  //         resolve();
-  //         return;
-  //       }
-
-  //       let settled = false;
-  //       let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
-  //       let hideSubscription: { remove: () => void } | null = null;
-
-  //       const finish = () => {
-  //         if (settled) return;
-  //         settled = true;
-  //         // CRITICAL: Always clear keyboardVisibleRef so it can never get stuck true!
-  //         keyboardVisibleRef.current = false;
-  //         hideSubscription?.remove();
-  //         if (fallbackTimer) clearTimeout(fallbackTimer);
-  //         // Give KeyboardAvoidingView one more layout pass before measurement.
-  //         setTimeout(resolve, 90);
-  //       };
-
-  //       hideSubscription = Keyboard.addListener("keyboardDidHide", finish);
-  //       fallbackTimer = setTimeout(finish, Platform.OS === "ios" ? 650 : 450);
-  //       Keyboard.dismiss();
-  //     }),
-  //   [],
-  // );
-
-  // useEffect(() => {
-  //   if (!visible) return;
-
-  //   const delay = Platform.OS === "android" ? 250 : 100;
-
-  //   const timeout = setTimeout(() => {
-  //     searchInputRef.current?.focus();
-  //   }, delay);
-
-  //   return () => clearTimeout(timeout);
-  // }, [visible]);
-
-  // type AnimationActivationHandler = (
-  //   rowRef: React.RefObject<View | null>,
-  // ) => Promise<any>;
-
-  // const animationActivationHandlers = useMemo<
-  //   Record<string, AnimationActivationHandler>
-  // >(
-  //   () => ({
-  //     helloThere: (rowRef) =>
-  //       sequence.activate({
-  //         "hello-there": () =>
-  //           helloThereAnimation.start(rowRef, animationCanvasRef),
-  //         "no-no-no": () => noNoNo.start(rowRef, animationCanvasRef),
-  //         "sleeping-z": () => sleepingZ.start(rowRef, animationCanvasRef),
-  //       }),
-  //     lightningStrike: (rowRef) =>
-  //       lightningStrikerRef.current?.start({
-  //         specialEvent: "random",
-  //         onRowFire: () =>
-  //           rowFireRef.current?.start(rowRef, animationCanvasRef, (hidden) =>
-  //             setHiddenLightningRowId(hidden ? "lightning_strike" : null),
-  //           ) ?? Promise.resolve(false),
-  //       }) ?? Promise.resolve(false),
-  //     spaceInvaders: (rowRef) =>
-  //       spaceInvaders.start(rowRef, animationCanvasRef),
-  //     pacman: (rowRef) => pacman.start(rowRef, animationCanvasRef),
-  //     snake: (rowRef) => snake.start(rowRef, animationCanvasRef),
-  //   }),
-  //   [
-  //     sequence.activate,
-  //     helloThereAnimation.start,
-  //     noNoNo.start,
-  //     sleepingZ.start,
-  //     spaceInvaders.start,
-  //     pacman.start,
-  //     snake.start,
-  //   ],
-  // );
-
-  // // Buffer taps made on Nuke while the keyboard is still sliding down on Tap #1
-  // const pendingNukeTapsDuringKeyboardRef = useRef(0);
-
-  // const handleEasterEggPress = useCallback(
-  //   async (
-  //     eggId: string,
-  //     rowRef: React.RefObject<View | null>,
-  //     pressedResult: GlobalSearchResult,
-  //     normalizedX = 0.5,
-  //   ) => {
-  //     const egg = GLOBAL_SEARCH_EASTER_EGGS_BY_ID.get(eggId);
-  //     if (!egg) return;
-
-  //     const isCopyMachine =
-  //       eggId === "copy_paste" && egg.activation.kind === "animation";
-  //     const isNukePump =
-  //       egg.activation.kind === "animation" &&
-  //       egg.activation.effect === "launchSequence";
-  //     const isBreakingPoint = eggId === "breaking_point";
-
-  //     // -------------------------------------------------------------------
-  //     // 1. SELF-HEALING LOCK RECONCILIATION
-  //     // If activeEggActivationRef thinks an egg is running, verify that its
-  //     // underlying hook is actually still active. If not, release the lock!
-  //     // -------------------------------------------------------------------
-  //     const currentLock = activeEggActivationRef.current;
-  //     const nukeIsRunning = nukeMyBacklog.isRunning();
-
-  //     if (currentLock === "launch_sequence" && !nukeIsRunning) {
-  //       activeEggActivationRef.current = null;
-  //     } else if (currentLock === "copy_paste" && !copyMachine.active) {
-  //       activeEggActivationRef.current = null;
-  //     } else if (
-  //       currentLock === "breaking_point" &&
-  //       breakingPoint.stage === 0 /* && !breakingPoint.active */
-  //     ) {
-  //       activeEggActivationRef.current = null;
-  //     } else if (
-  //       currentLock === "hello_there" &&
-  //       !helloThereAnimation.active &&
-  //       !noNoNo.active &&
-  //       !sleepingZ.active &&
-  //       !sequence.isRunning
-  //     ) {
-  //       activeEggActivationRef.current = null;
-  //     } else if (currentLock === "space_invaders" && !spaceInvaders.active) {
-  //       activeEggActivationRef.current = null;
-  //     } else if (currentLock === "pacman" && !pacman.active) {
-  //       activeEggActivationRef.current = null;
-  //     } else if (currentLock === "snake" && !snake.active) {
-  //       activeEggActivationRef.current = null;
-  //     }
-
-  //     // -------------------------------------------------------------------
-  //     // 2. ALLOW INTERRUPTING UNFINISHED MULTI-TAP EGGS
-  //     // If the user started pumping Nuke, stacking Copy Machine, or tapping
-  //     // Breaking Point, and then switches to a DIFFERENT Easter egg, cancel
-  //     // the unfinished multi-tap egg so the new one can run immediately.
-  //     // -------------------------------------------------------------------
-  //     if (
-  //       activeEggActivationRef.current &&
-  //       activeEggActivationRef.current !== eggId
-  //     ) {
-  //       const canInterruptNuke =
-  //         activeEggActivationRef.current === "launch_sequence" &&
-  //         (nukeMyBacklog.stage === "measuring" ||
-  //           nukeMyBacklog.stage === "pumping");
-
-  //       if (canInterruptNuke) {
-  //         nukeMyBacklog.cancel();
-  //         activeEggActivationRef.current = null;
-  //       } else if (activeEggActivationRef.current === "copy_paste") {
-  //         copyMachine.cancel();
-  //         activeEggActivationRef.current = null;
-  //       } else if (activeEggActivationRef.current === "breaking_point") {
-  //         breakingPoint.cancel();
-  //         activeEggActivationRef.current = null;
-  //       }
-  //     }
-
-  //     // -------------------------------------------------------------------
-  //     // 3. FAST-PATH FOR REPEATED TAPS ON ACTIVE MULTI-TAP EGGS
-  //     // Always pass callbacks so a 2nd tap never wipes out `onFinished`!
-  //     // -------------------------------------------------------------------
-  //     if (isBreakingPoint && activeEggActivationRef.current === eggId) {
-  //       void breakingPoint.press(
-  //         rowRef,
-  //         animationCanvasRef,
-  //         normalizedX /* , {
-  //         onFinished: () => {
-  //           if (activeEggActivationRef.current === eggId) {
-  //             activeEggActivationRef.current = null;
-  //           }
-  //         },
-  //       } as any */,
-  //       );
-  //       return;
-  //     }
-
-  //     if (isCopyMachine && activeEggActivationRef.current === eggId) {
-  //       copyMachine.press(rowRef, animationCanvasRef, pressedResult, {
-  //         onFinished: () => {
-  //           if (activeEggActivationRef.current === eggId) {
-  //             activeEggActivationRef.current = null;
-  //           }
-  //         },
-  //       });
-  //       return;
-  //     }
-
-  //     if (isNukePump && nukeIsRunning) {
-  //       activeEggActivationRef.current = eggId;
-  //       nukeMyBacklog.press(rowRef, animationCanvasRef, {
-  //         onFinished: () => {
-  //           if (activeEggActivationRef.current === eggId) {
-  //             activeEggActivationRef.current = null;
-  //           }
-  //         },
-  //       });
-  //       return;
-  //     }
-
-  //     // If Nuke's first tap is currently waiting for the keyboard to close,
-  //     // buffer extra pumping taps instead of dropping them!
-  //     if (isNukePump && easterEggKeyboardDismissPendingRef.current) {
-  //       pendingNukeTapsDuringKeyboardRef.current += 1;
-  //       return;
-  //     }
-
-  //     // Block overlapping activations if another non-interruptible egg is running
-  //     if (
-  //       activeEggActivationRef.current ||
-  //       easterEggKeyboardDismissPendingRef.current
-  //     ) {
-  //       return;
-  //     }
-
-  //     // -------------------------------------------------------------------
-  //     // 4. KEYBOARD PREFLIGHT BEFORE FIRST ACTIVATION
-  //     // -------------------------------------------------------------------
-  //     if (keyboardVisibleRef.current) {
-  //       easterEggKeyboardDismissPendingRef.current = true;
-  //       pendingNukeTapsDuringKeyboardRef.current = 0;
-
-  //       try {
-  //         await waitForKeyboardDismissal();
-  //       } finally {
-  //         easterEggKeyboardDismissPendingRef.current = false;
-  //       }
-
-  //       if (!visibleRef.current) return;
-  //     }
-
-  //     if (
-  //       activeEggActivationRef.current ||
-  //       easterEggKeyboardDismissPendingRef.current
-  //     ) {
-  //       return;
-  //     }
-
-  //     // -------------------------------------------------------------------
-  //     // 5. FIRST ACTIVATION DISPATCH
-  //     // -------------------------------------------------------------------
-  //     if (isNukePump) {
-  //       const extraBufferedTaps = pendingNukeTapsDuringKeyboardRef.current;
-  //       pendingNukeTapsDuringKeyboardRef.current = 0;
-
-  //       nukeMyBacklog.press(rowRef, animationCanvasRef, {
-  //         onFirstPress: () => {
-  //           activeEggActivationRef.current = eggId;
-  //           controller.recordSubmittedSearch();
-  //           void recordGlobalSearchEasterEggDiscovery(eggId).catch(
-  //             (storageError) => {
-  //               console.warn(
-  //                 "[Global Search] Couldn't persist Easter egg discovery.",
-  //                 storageError,
-  //               );
-  //             },
-  //           );
-  //         },
-  //         onFinished: () => {
-  //           if (activeEggActivationRef.current === eggId) {
-  //             activeEggActivationRef.current = null;
-  //           }
-  //         },
-  //       });
-
-  //       // Replay any rapid pump taps the user made while the keyboard was closing
-  //       for (let i = 0; i < extraBufferedTaps; i += 1) {
-  //         nukeMyBacklog.press(rowRef, animationCanvasRef);
-  //       }
-  //       return;
-  //     }
-
-  //     if (isCopyMachine) {
-  //       copyMachine.press(rowRef, animationCanvasRef, pressedResult, {
-  //         onFirstPress: () => {
-  //           activeEggActivationRef.current = eggId;
-  //           controller.recordSubmittedSearch();
-  //           void recordGlobalSearchEasterEggDiscovery(eggId).catch(
-  //             (storageError) => {
-  //               console.warn(
-  //                 "[Global Search] Couldn't persist Easter egg discovery.",
-  //                 storageError,
-  //               );
-  //             },
-  //           );
-  //         },
-  //         onFinished: () => {
-  //           if (activeEggActivationRef.current === eggId) {
-  //             activeEggActivationRef.current = null;
-  //           }
-  //         },
-  //       });
-  //       return;
-  //     }
-
-  //     if (isBreakingPoint) {
-  //       activeEggActivationRef.current = eggId;
-  //       const accepted = await breakingPoint.press(
-  //         rowRef,
-  //         animationCanvasRef,
-  //         normalizedX,
-  //         {
-  //           onFirstAccepted: () => {
-  //             controller.recordSubmittedSearch();
-  //             void recordGlobalSearchEasterEggDiscovery(eggId).catch(
-  //               (storageError) => {
-  //                 console.warn(
-  //                   "[Global Search] Couldn't persist Easter egg discovery.",
-  //                   storageError,
-  //                 );
-  //               },
-  //             );
-  //           } /* ,
-  //           onFinished: () => {
-  //             if (activeEggActivationRef.current === eggId) {
-  //               activeEggActivationRef.current = null;
-  //             }
-  //           }, */,
-  //         } /* as any */,
-  //       );
-  //       if (
-  //         !accepted &&
-  //         breakingPoint.stage === 0 &&
-  //         activeEggActivationRef.current === eggId
-  //       ) {
-  //         activeEggActivationRef.current = null;
-  //       }
-  //       return;
-  //     }
-
-  //     if (egg.activation.kind === "animation") {
-  //       const runAnimation = animationActivationHandlers[egg.activation.effect];
-
-  //       if (!runAnimation) {
-  //         Alert.alert(
-  //           "Surprise still in development",
-  //           "This Easter egg's effect is being designed. It isn't activated yet.",
-  //         );
-  //         return;
-  //       }
-
-  //       activeEggActivationRef.current = eggId;
-
-  //       try {
-  //         controller.recordSubmittedSearch();
-
-  //         void recordGlobalSearchEasterEggDiscovery(eggId).catch(
-  //           (storageError) => {
-  //             console.warn(
-  //               "[Global Search] Couldn't persist Easter egg discovery.",
-  //               storageError,
-  //             );
-  //           },
-  //         );
-
-  //         const completedAnimation = await runAnimation(rowRef);
-
-  //         if (!completedAnimation) {
-  //           console.warn(
-  //             `[Global Search] Animation for "${eggId}" did not complete.`,
-  //           );
-  //         }
-  //       } catch (error) {
-  //         console.warn(
-  //           `[Global Search] Animation for "${eggId}" failed.`,
-  //           error,
-  //         );
-  //       } finally {
-  //         if (activeEggActivationRef.current === eggId) {
-  //           activeEggActivationRef.current = null;
-  //         }
-  //       }
-  //       return;
-  //     }
-
-  //     activeEggActivationRef.current = eggId;
-  //     controller.recordSubmittedSearch();
-
-  //     try {
-  //       try {
-  //         await recordGlobalSearchEasterEggDiscovery(eggId);
-  //       } catch (storageError) {
-  //         console.warn(
-  //           "[Global Search] Couldn't persist Easter egg discovery.",
-  //           storageError,
-  //         );
-  //       }
-
-  //       try {
-  //         await Linking.openURL(egg.activation.url);
-  //       } catch {
-  //         Alert.alert(
-  //           "Couldn't open YouTube",
-  //           "The surprise was activated, but the external link couldn't be opened.",
-  //         );
-  //       }
-  //     } finally {
-  //       activeEggActivationRef.current = null;
-  //     }
-  //   },
-  //   [
-  //     animationActivationHandlers,
-  //     controller.recordSubmittedSearch,
-  //     nukeMyBacklog,
-  //     copyMachine,
-  //     breakingPoint,
-  //     helloThereAnimation.active,
-  //     noNoNo.active,
-  //     sleepingZ.active,
-  //     sequence.isRunning,
-  //     spaceInvaders.active,
-  //     pacman.active,
-  //     snake.active,
-  //     waitForKeyboardDismissal,
-  //   ],
-  // );
 
   const visibleResultCount = filteredResults.length + easterEggResults.length;
 
@@ -1253,6 +808,7 @@ export function GlobalSearchScreen({
     spaceInvaders.cancel();
     copyMachine.cancel();
     breakingPoint.cancel();
+    steamFog.cancel();
   }, [
     visible,
     helloThereAnimation.cancel,
@@ -1264,6 +820,7 @@ export function GlobalSearchScreen({
     spaceInvaders.cancel,
     copyMachine.cancel,
     breakingPoint.cancel,
+    steamFog.cancel,
   ]);
 
   return (
@@ -1624,7 +1181,8 @@ export function GlobalSearchScreen({
                         eggId === "space_invaders" ||
                         eggId === "pacman" ||
                         eggId === "snake" ||
-                        eggId === "breaking_point";
+                        eggId === "breaking_point" ||
+                        eggId === "smoke_fog";
                       const nukeMyBackLogHint =
                         eggId === "launch_sequence" && nukeMyBacklog.hintVisible
                           ? nukeMyBacklog.hintText
@@ -1728,7 +1286,8 @@ export function GlobalSearchScreen({
                     !copyMachine.active &&
                     !snake.active &&
                     !pacman.active &&
-                    !spaceInvaders.active
+                    !spaceInvaders.active &&
+                    !steamFog.active
                   }
                   keyboardDismissMode={
                     Platform.OS === "ios" ? "interactive" : "on-drag"
@@ -1805,7 +1364,8 @@ export function GlobalSearchScreen({
               {copyMachine.layer}
               {helloThereAnimation.foregroundLayer}
               {noNoNo.foregroundLayer}
-              {/* {lightningStriker.overlayLayer} */}
+              {steamFog.overlayLayer}
+
               <LightningStrikerOverlayHost
                 ref={lightningStrikerRef}
                 canvasRef={animationCanvasRef}

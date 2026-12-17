@@ -301,7 +301,8 @@ export type GlobalSearchEasterEggActivation =
         | "pacman"
         | "snake"
         | "copyPaste"
-        | "breakingPoint";
+        | "breakingPoint"
+        | "steamFog";
 
     };
 
