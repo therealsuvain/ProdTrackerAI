@@ -123,6 +123,16 @@ const easterEggs = [
             effect: "steamFog",
         },
     },
+    {
+        id: "golf",
+        triggers: ["golf"],
+        title: "Classic Golf",
+        subtitle: "18 Course Meal",
+        activation: {
+            kind: "animation",
+            effect: "golf",
+        },
+    },
 
 ] satisfies readonly GlobalSearchEasterEggDefinition[];
 

@@ -84,6 +84,10 @@ import {
 } from "@/hooks/animations/easter-eggs/lighting-striker/row-fire-animation";
 import { Canvas, Rect } from "@shopify/react-native-skia";
 import { useSteamFogAnimation } from "@/hooks/animations/easter-eggs/fogger/use-steam-fog-animation-v8";
+import { loadBundledNesGolfAudio } from "@/hooks/animations/easter-eggs/nes-golf-gem/nes-golf-audio";
+import { NesGolfGame } from "@/hooks/animations/easter-eggs/nes-golf-source-v2/NesGolfGame-backup";
+import GolfGame from "@/hooks/animations/easter-eggs/nes-golf-gpt/GolfGame";
+import { useNesGolfEasterEgg } from "@/hooks/animations/easter-eggs/nes-golf-source-v2/use-nes-golf-easter-egg";
 
 type SearchFilter = "all" | GlobalSearchFilterKind;
 
@@ -286,6 +290,15 @@ export function GlobalSearchScreen({
       tentacleSwipe: require("@/assets/easter-eggs/steam-fog/audio/floraphonic-glass-rub-squeak-5-183941.mp3"),
     },
   });
+  const golfAudio = useMemo(() => loadBundledNesGolfAudio(), []);
+  const [golfOpen, setGolfOpen] = useState(false);
+  const nesGolf = useNesGolfEasterEgg({
+    audio: golfAudio,
+    onRoundComplete: (summary) => {
+      console.log("Round finished:", summary);
+    },
+  });
+
   // handlers: spaceInvaders: () => spaceInvaders.start(rowRef, animationCanvasRef)  (rowRef is already passed to your handlers)
   // render {spaceInvaders.overlayLayer} last inside animationCanvas
   // cancel it in your !visible effect, and add spaceInvaders.active to scrollEnabled
@@ -470,7 +483,7 @@ export function GlobalSearchScreen({
 
   type AnimationActivationHandler = (
     rowRef: React.RefObject<View | null>,
-  ) => Promise<any>;
+  ) => Promise<any> | any;
 
   const animationActivationHandlers = useMemo<
     Record<string, AnimationActivationHandler>
@@ -502,6 +515,7 @@ export function GlobalSearchScreen({
       snake: (rowRef) => snake.start(rowRef, animationCanvasRef),
       steamFog: (rowRef) =>
         steamFog.start(animationCanvasRef, { exitVariant: "whaleTail" }),
+      golf: (rowRef) => nesGolf.start(rowRef, animationCanvasRef),
     }),
     [
       sequence.activate,
@@ -809,6 +823,7 @@ export function GlobalSearchScreen({
     copyMachine.cancel();
     breakingPoint.cancel();
     steamFog.cancel();
+    nesGolf.cancel();
   }, [
     visible,
     helloThereAnimation.cancel,
@@ -821,6 +836,7 @@ export function GlobalSearchScreen({
     copyMachine.cancel,
     breakingPoint.cancel,
     steamFog.cancel,
+    nesGolf.cancel,
   ]);
 
   return (
@@ -1374,13 +1390,28 @@ export function GlobalSearchScreen({
                 ref={rowFireRef}
                 canvasRef={animationCanvasRef}
               />
+
+              {/* {golfOpen && (
+                <Modal>
+                  <GolfGame onExit={() => setGolfOpen(false)} />
+                </Modal>
+              )} */}
               {spaceInvaders.overlayLayer}
               {pacman.overlayLayer}
               {snake.overlayLayer}
               {breakingPoint.overlayLayer}
+              {nesGolf.overlayLayer}
             </View>
           </KeyboardAvoidingView>
         </SafeAreaView>
+        {/* <NesGolfGame
+          visible={golfOpen}
+          audio={golfAudio}
+          onClose={() => setGolfOpen(false)}
+          onRoundComplete={(summary) => {
+            console.log("Round finished:", summary);
+          }}
+        /> */}
       </GestureHandlerRootView>
     </Modal>
   );

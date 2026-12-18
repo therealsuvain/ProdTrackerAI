@@ -302,7 +302,8 @@ export type GlobalSearchEasterEggActivation =
         | "snake"
         | "copyPaste"
         | "breakingPoint"
-        | "steamFog";
+        | "steamFog"
+        | 'golf';
 
     };
 

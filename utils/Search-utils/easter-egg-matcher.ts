@@ -59,6 +59,11 @@ const EASTER_EGG_PRESENTATION: Record<
         icon: "smoke",
         accentColor: '#ffffff'
     }
+    , golf: {
+        icon: "golf",
+        accentColor: "#3afc44",
+
+    }
 };
 
 /**
